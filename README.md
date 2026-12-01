@@ -1,7 +1,7 @@
 <p align="center"><img src=".github/assets/banner.jpg" alt="UAI Premiere panels for the edit team" width="100%"></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Luma%20Cut-1.9.1-fa914f?style=flat-square" alt="Luma Cut 1.9.1">
+  <img src="https://img.shields.io/badge/Luma%20Cut-1.11.0-fa914f?style=flat-square" alt="Luma Cut 1.11.0">
   <img src="https://img.shields.io/badge/Smart%20Export-1.10.0-fa914f?style=flat-square" alt="Smart Export 1.10.0">
   <img src="https://img.shields.io/badge/Arena%20Hub-0.6.1-4f8cff?style=flat-square" alt="Arena Hub 0.6.1">
   <img src="https://img.shields.io/badge/Premiere%20MCP-1.31.0-3a3a3f?style=flat-square" alt="Premiere MCP 1.31.0">
@@ -35,6 +35,13 @@
 | **Premiere MCP** | Lets Claude read and drive Premiere (timelines, clips, effects, exports). Team-tested version, one installer. | [`mcp/`](mcp/) |
 
 ## What's new
+**Luma Cut 1.11.0** · 2026-11-27 15:20
+- **Proxies, 3 at a time** — about 2.3× real time on the M1 Max (18 clips of 2.5 min: ~48 min → ~20 min)
+- **When proxies start** — the moment you choose the client folder (Auto on): read straight from the Raw folder, before New project, Ask Claude or Build
+- **Plan and Build while proxies run** — encoding keeps going in the background; the trim engine picks up each proxy that is ready (proxy ~2.5x faster to analyse than 8K) and uses the original for the rest
+- **Attaching** — one quick pass by media path whenever Premiere is idle (never during Build or a grade), so every ready proxy lands on every clip that uses the file, then proxies on + project saved
+- **Proxies status** — Proxies 5 of 18 made · 3 encoding (C0004 42%, CAM1-3956 10%, VG4108 77%); after: Proxies 18 of 18 ready · all attached
+
 **Smart Export 1.10.0** · 2026-11-27 15:00
 - **Compact layout** — tabs Export · QC · Deliver · About; Project type and What to export are two dropdowns in one row; size, naming, QC and review settings sit behind one Output line + the settings button
 - **Client rule** — colour-grading folders without “AC”: 8K → 4K at 4.5–4.8 GB (≤ 200 Mbps), 4K stays 4K (≤ 90 Mbps, under 2 GB). AC folders keep every file under 2 GB
@@ -47,7 +54,7 @@
 - **Originals in every output** — stills, grade references and Check light & colour switch proxies off for the capture; Smart Export renders the original files (tested with a marked proxy). About › Proxies & output lists what uses which
 
 **Luma Cut 1.9.0** · 2026-11-25 17:45
-- **Proxies** — Build › Proxies: 1080p ProRes Proxy for every 4K–8K clip, attached and switched on. **Auto** (on by default) does it for every project by itself. Exports still use the originals
+- **Proxies** — Build › Proxies: 1080p ProRes Proxy for every 4K–8K clip, attached and switched on. **Auto** (on by default) starts them the moment you choose the client folder, 3 at a time, alongside Ask Claude and Build. Exports still use the originals
 
 **Luma Cut 1.8.2** · 2026-11-25 16:20
 - **How to use** — About › How to use: the 8 steps from client folder to verified export. Same steps on GitHub: [Start a client](docs/how-to-start.md)

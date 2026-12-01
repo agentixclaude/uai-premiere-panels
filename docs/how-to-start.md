@@ -18,7 +18,7 @@ The same steps are inside the panel: **Luma Cut › About › How to use**.
 3. Pick the mode:
    - **Standalone** (default): face-checked IN/OUT + house grade + learned starting values per setup. No Claude needed. Seconds to a few minutes.
    - **Claude**: press **Ask Claude**, paste the copied prompt into the Claude desktop app, wait for **Plan ready**, then **Build from Claude's plan**.
-4. **Proxies**: leave **Auto** on (Build › Proxies). After the build, every 4K–8K clip gets a 1080p proxy by itself, for smooth playback. Stills, grade references and exports always use the original files.
+4. **Proxies**: leave **Auto** on (Build › Proxies). They start the moment you choose the client folder (3 at a time, read from the Raw folder) and keep going while Claude plans and Build runs; each one attaches by itself once Premiere is free. Stills, grade references and exports always use the original files.
 5. Press **Analyse and build**. You get `<Client>_8K_HZ / _8K_VER / _4K_HZ / _4K_VER`, IN/OUT markers, head and tail disabled, default skin + green Color Shift. Duplicates are checked by content first.
 
 ## 2 · Check the cuts (Review tab → Flagged by system)

@@ -601,6 +601,38 @@ function lcProxyAttach(nodeId, proxyPath) {
         return it.hasProxy() ? 'OK' : 'ERR:Premiere did not accept the proxy';
     } catch (e) { return 'ERR:' + e.toString(); }
 }
+// Attaches ready proxies by media path, in one call. pairs = "media\tproxy\n..." Clips are found fresh each call, so a
+// project closed and reopened by a build (new node ids) still gets its proxies. Returns {"attached":n,"failed":["name: why"]}.
+function lcProxyAttachAll(pairs) {
+    try {
+        if (!app.project || !app.project.path) { return '{"attached":0,"failed":[]}'; }
+        var want = {}, lines = String(pairs).split('\n');
+        for (var l = 0; l < lines.length; l++) {
+            var p = lines[l].split('\t');
+            if (p.length === 2 && p[0] && p[1]) { want[p[0]] = p[1]; }
+        }
+        var attached = 0, failed = [], stack = [app.project.rootItem];
+        while (stack.length) {
+            var bin = stack.pop();
+            for (var i = 0; i < bin.children.numItems; i++) {
+                var it = bin.children[i];
+                if (it.type === ProjectItemType.BIN) { stack.push(it); continue; }
+                if (it.type !== ProjectItemType.CLIP) { continue; }
+                var media = '';
+                try { media = it.getMediaPath(); } catch (e1) {}
+                if (!media || !want[media]) { continue; }
+                var has = false;
+                try { has = it.hasProxy(); } catch (e2) {}
+                if (has) { continue; }
+                try {
+                    it.attachProxy(want[media], 0);
+                    if (it.hasProxy()) { attached++; } else { failed.push(lcEsc(it.name) + ': Premiere did not accept the proxy'); }
+                } catch (e3) { failed.push(lcEsc(it.name) + ': ' + lcEsc(e3.toString())); }
+            }
+        }
+        return '{"attached":' + attached + ',"failed":[' + (failed.length ? '"' + failed.join('","') + '"' : '') + ']}';
+    } catch (e) { return lcErr(e); }
+}
 // Before a still: proxies off so the frame comes from the original media. OK:1 = they were on (restore with lcProxyShow(1)).
 function lcProxyHold() {
     try { var on = !!app.getEnableProxies(); if (on) { app.setEnableProxies(0); } return on ? 'OK:1' : 'OK:0'; } catch (e) { return 'ERR:' + e.toString(); }

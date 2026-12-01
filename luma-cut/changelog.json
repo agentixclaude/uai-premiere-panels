@@ -2,6 +2,37 @@
  "panel": "UAI Luma Cut",
  "entries": [
   {
+   "version": "1.11.0",
+   "date": "2026-11-27T15:20",
+   "changes": [
+    {
+     "what": "When proxies start",
+     "before": "only after Build (the clips had to be in the project), so plan + build + proxies ran one after another",
+     "now": "the moment you choose the client folder (Auto on): read straight from the Raw folder, before New project, Ask Claude or Build"
+    },
+    {
+     "what": "Speed",
+     "before": "one clip at a time: 8K HEVC 4:2:2 at ~0.75-0.86x real time (~3 min per 2.5-min clip)",
+     "now": "3 at a time: ~2.3x real time on the M1 Max (measured 27 Nov on a client batch). 18 clips of 2.5 min: ~48 min -> ~20 min"
+    },
+    {
+     "what": "Plan and Build while proxies run",
+     "before": "Auto paused while Build or the grade was busy",
+     "now": "encoding keeps going in the background; the trim engine picks up each proxy that is ready (proxy ~2.5x faster to analyse than 8K) and uses the original for the rest"
+    },
+    {
+     "what": "Attaching",
+     "before": "by clip id captured before encoding; a build closes and reopens the project, so most proxies failed with \"clip is no longer in the project\" (AC#9, AC#13 logs) and stayed unattached",
+     "now": "one quick pass by media path whenever Premiere is idle (never during Build or a grade), so every ready proxy lands on every clip that uses the file, then proxies on + project saved"
+    },
+    {
+     "what": "Proxies status",
+     "before": "Proxy 3 of 11 · C0004 · 42%",
+     "now": "Proxies 5 of 18 made · 3 encoding (C0004 42%, CAM1-3956 10%, VG4108 77%); after: Proxies 18 of 18 ready · all attached"
+    }
+   ]
+  },
+  {
    "version": "1.10.0",
    "date": "2026-11-26T13:00",
    "changes": [

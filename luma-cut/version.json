@@ -1,1 +1,1 @@
-{"version": "1.10.0", "notes": "Trim v3: real speech start (count-ins and instructions dropped), mouth / teeth / eyes / hands / still checks, 1-frame clean edge (no black frame)"}
+{"version": "1.11.0", "notes": "Proxies start the moment you choose the client folder, 3 at a time, and keep going during Ask Claude and Build; attached by file, so a build no longer loses them"}

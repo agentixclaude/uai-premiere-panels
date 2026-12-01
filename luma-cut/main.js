@@ -85,6 +85,8 @@
     state.client.xmlFile = path.join(state.client.projDir, state.client.name + '_GRADED.xml');
     store('lc:client', dir);
     scanClips(); loadPlan(); renderClient();
+    px.stop = false; px.failed = {};
+    if (px.auto) setTimeout(pxTick, 0);                                  // proxies start from the Raw folder now, not after Build
   }
   function scanClips() {
     state.clips = []; state.skipped = []; state.all = []; state.dup = { results: {}, checked: false, busy: false };
@@ -456,99 +458,169 @@
   $('dupcheck').addEventListener('click', function () { if (!state.busy) checkDupes(false); });
 
   // ---------------- proxies: 1080p ProRes Proxy for 4K–8K clips, attached in Premiere ----------------
-  var px = { busy: false, auto: load('lc:pxauto') !== '0', job: null, stop: false, sizes: {}, failed: {}, need: [], heavy: 0, enabled: true, open: false, msg: '' };
+  // 1.11: encoding starts from the client's Raw folder as soon as the folder is chosen (the clips don't have to be in a
+  // project yet), PX_PARALLEL at a time, and keeps going while Claude plans and while Build runs. Attaching is a separate
+  // quick pass, by media path, whenever Premiere is idle, so a build that closes and reopens the project no longer
+  // loses them ("clip is no longer in the project").
+  var PX_PARALLEL = 3;   // M1 Max, 8K HEVC 4:2:2 (27 Nov): 1 at a time 0.75x real time, 2 at a time 1.7x, 3 at a time 2.3x, 4 at a time 2.5x
+  var px = { auto: load('lc:pxauto') !== '0', jobs: {}, queue: [], stop: false, sizes: {}, failed: {}, attachFailed: {}, need: [], heavy: 0,
+             enabled: true, open: false, msg: '', runTotal: 0, runDone: 0, attaching: false };
+  function pxBusy() { return Object.keys(px.jobs).length > 0 || px.queue.length > 0; }
   function pxClientDir(info) { return info && info.projectPath ? clientDirOf(info.projectPath) : (state.client ? state.client.dir : null); }
   function pxProbe(ffprobe, media) {
     if (px.sizes[media] !== undefined) return Promise.resolve(px.sizes[media]);
     return new Promise(function (resolve) { PROXY.probe(ffprobe, media, function (info) { px.sizes[media] = info; resolve(info); }); });
   }
-  // reads the open project: which 4K+ clips still need a proxy (one encode per media file, attached to every clip using it)
+  // 4K+ clips in the client's Raw folder (identical copies left out), in plan order so the engine finds their proxies first
+  function pxFolderList() {
+    var c = state.client; if (!c || !c.rawDir) return [];
+    return state.clips.filter(function (x) { return Math.max(x.raw_w || x.w || 0, x.raw_h || x.h || 0) >= PROXY.MIN_LONG_EDGE; })
+      .map(function (x) { return { media: x.path, name: x.file, info: { w: x.raw_w || x.w, h: x.raw_h || x.h, dur: x.seconds || 0 }, out: PROXY.proxyPath(x.path, c.dir) }; });
+  }
+  // reads the open project: 4K+ clips with no proxy attached yet (also clips dropped in by hand from outside the client folder)
   async function pxScan() {
-    var r = await jsx('lcProxyList()');
-    px.open = !!r.open; px.need = []; px.heavy = 0; px.enabled = !!r.enabled;
-    if (r.error || !r.open || !state.ffmpeg) return;
+    var r = await jsx('lcProxyList()'), need = [], heavy = 0;     // built locally: two scans can overlap (tick + attach)
+    px.open = !!r.open; px.enabled = !!r.enabled;
+    if (r.error || !r.open || !state.ffmpeg) { px.need = []; px.heavy = 0; return; }
     var ffprobe = PROXY.ffprobeFor(state.ffmpeg); if (!ffprobe) return;
     var info = state.info && state.info.open ? state.info : await jsx('lcInfo()');
     var clientDir = pxClientDir(info), byMedia = {};
     (r.items || []).forEach(function (it) {
       if (!VIDEO_RE.test(it.media)) return;
-      var m = byMedia[it.media] || (byMedia[it.media] = { media: it.media, name: it.name, ids: [], missing: [] });
-      m.ids.push(it.id); if (!it.has) m.missing.push(it.id);
+      var m = byMedia[it.media] || (byMedia[it.media] = { media: it.media, name: it.name, missing: 0 });
+      if (!it.has) m.missing++;
     });
     for (var media in byMedia) {
       if (!fs.existsSync(media)) continue;                              // offline media: nothing to read
       var size = await pxProbe(ffprobe, media);
       if (!PROXY.isHeavy(size)) continue;
-      px.heavy++;
-      var m = byMedia[media];
-      if (m.missing.length) px.need.push({ media: media, name: path.basename(media), ids: m.missing, info: size, out: PROXY.proxyPath(media, clientDir) });
+      heavy++;
+      if (byMedia[media].missing) need.push({ media: media, name: path.basename(media), info: size, out: PROXY.proxyPath(media, clientDir) });
     }
+    px.need = need; px.heavy = heavy;
+  }
+  // queues every 4K+ clip (folder first, then the project's extras) whose proxy file is not on disk yet, then fills the slots
+  function pxStart(extra) {
+    if (!state.ffmpeg) return;
+    px.stop = false;
+    var queued = {};
+    Object.keys(px.jobs).forEach(function (m) { queued[m] = true; });
+    px.queue.forEach(function (c) { queued[c.media] = true; });
+    pxFolderList().concat(extra || []).forEach(function (c) {
+      if (queued[c.media] || px.failed[c.media] || PROXY.hasFile(c.out)) return;
+      queued[c.media] = true; px.queue.push(c); px.runTotal++;
+    });
+    pxPump();
+  }
+  function pxPump() {
+    while (!px.stop && px.queue.length && Object.keys(px.jobs).length < PX_PARALLEL) (function (c) {
+      var job = { c: c, f: 0 };
+      px.jobs[c.media] = job;
+      job.h = PROXY.encode(state.ffmpeg, c.media, c.out, c.info, function (f) { job.f = f; pxProgress(); }, function (err) {
+        delete px.jobs[c.media];
+        if (err) { if (!px.stop) { px.failed[c.media] = true; log('proxy ' + c.media + ': ' + err.message); } }
+        else px.runDone++;
+        pxPump();
+        if (!pxBusy()) pxFinished();
+        pxAttach();                                                       // attach each one as it lands (only when Premiere is idle)
+        pxRender();
+      });
+    })(px.queue.shift());
+    pxRender();
+  }
+  function pxProgress() {
+    var bar = $('pxprogress'), running = Object.keys(px.jobs).map(function (m) { return px.jobs[m]; });
+    if (!running.length) return;
+    var part = running.reduce(function (s, j) { return s + j.f; }, 0);
+    bar.hidden = false;
+    bar.firstChild.style.width = Math.round(100 * (px.runDone + part) / Math.max(1, px.runTotal)) + '%';
+    $('pxstate').textContent = 'Proxies ' + px.runDone + ' of ' + px.runTotal + ' made · ' + running.length + ' encoding (' +
+      running.map(function (j) { return j.c.name.replace(/\.[^.]+$/, '') + ' ' + Math.round(j.f * 100) + '%'; }).join(', ') + ')';
+    $('pxstate').className = 'muted';
+  }
+  function pxFinished() {
+    var failed = Object.keys(px.failed).map(function (m) { return path.basename(m); });
+    px.msg = (px.stop ? 'Stopped · ' : '') + px.runDone + ' made' + (failed.length ? ' · failed: ' + failed.join(', ') : '');
+    log('proxies: ' + px.msg);
+    px.runTotal = 0; px.runDone = 0;
+    var bar = $('pxprogress'); bar.firstChild.style.width = '100%'; setTimeout(function () { bar.hidden = true; }, 1200);
+  }
+  // attaches every proxy file that is ready to the clips that use its media, in one Premiere call; waits while Premiere is busy
+  async function pxAttach() {
+    if (px.attaching || state.busy || (typeof grade !== 'undefined' && grade.busy)) return;
+    px.attaching = true;
+    try {
+      await pxScan();
+      var ready = px.need.filter(function (c) { return PROXY.hasFile(c.out) && !px.jobs[c.media]; });
+      if (ready.length && !state.busy) {
+        var r = await jsx('lcProxyAttachAll(' + q(ready.map(function (c) { return c.media + '\t' + c.out; }).join('\n')) + ')');
+        if (r.error) log('proxy attach: ' + r.error);
+        (r.failed || []).forEach(function (f) { if (!px.attachFailed[f]) { px.attachFailed[f] = true; log('proxy attach ' + f); } });
+        if (r.attached) {
+          await evalJsx('lcProxyShow(1)');
+          if (!state.busy && !(typeof grade !== 'undefined' && grade.busy)) await evalJsx('lcSave()');
+          px.msg = r.attached + (r.attached === 1 ? ' proxy' : ' proxies') + ' attached · proxies on, project saved';
+          await pxScan();
+        }
+      }
+    } catch (e) { log('proxy attach: ' + e.message); }
+    px.attaching = false;
+    pxRender();
   }
   function pxRender() {
-    var st = $('pxstate'), btn = $('pxmake');
+    var st = $('pxstate'), btn = $('pxmake'), busy = pxBusy();
+    var folder = pxFolderList(), fready = folder.filter(function (c) { return PROXY.hasFile(c.out); }).length;
+    var toMake = folder.length - fready + px.need.filter(function (c) { return !PROXY.hasFile(c.out); }).length;
     $('pxauto').className = 'switch end' + (px.auto ? ' on' : '');
-    btn.textContent = px.busy ? 'Stop' : (!px.need.length && px.heavy && !px.enabled ? 'Show proxies' : 'Make proxies');
-    btn.disabled = !px.busy && (state.busy || !state.ffmpeg || !px.open || (!px.need.length && (px.enabled || !px.heavy)));
-    if (px.busy) return;                                                  // the job writes its own progress
+    btn.textContent = busy ? 'Stop' : (!toMake && !px.need.length && px.heavy && !px.enabled ? 'Show proxies' : 'Make proxies');
+    btn.disabled = !busy && (!state.ffmpeg || (!toMake && !px.need.length && (px.enabled || !px.heavy)));
+    if (busy) return pxProgress();                                        // the encoders write their own progress
     if (!state.ffmpeg) { st.textContent = 'ffmpeg missing — install it with install.sh'; st.className = 'muted tone-warn'; return; }
-    if (!px.open) { st.textContent = 'Open a project to check its clips'; st.className = 'muted'; return; }
-    if (px.need.length) { st.textContent = px.need.length + ' of ' + px.heavy + ' 4K+ clip' + (px.heavy === 1 ? '' : 's') + ' need a proxy' + (px.msg ? ' · last run: ' + px.msg : ''); st.className = 'muted'; return; }
-    if (px.msg) { st.textContent = px.msg; st.className = 'muted'; return; }
-    st.textContent = px.heavy ? 'All ' + px.heavy + ' 4K+ clip' + (px.heavy === 1 ? ' has a proxy' : 's have proxies') + (px.enabled ? '' : ' · proxies are off') : 'No 4K+ clips in this project';
     st.className = 'muted';
+    if (folder.length) {
+      st.textContent = 'Proxies ' + fready + ' of ' + folder.length + ' ready' +
+        (state.busy ? ' · they attach when Build is done' : !px.open ? ' · they attach when the client project is open' : px.need.length ? ' · ' + px.need.length + ' waiting to attach' : ' · all attached' + (px.enabled ? '' : ', proxies are off')) +
+        (px.msg ? ' · last run: ' + px.msg : '');
+      return;
+    }
+    if (!px.open) { st.textContent = 'Choose a client folder or open a project'; return; }
+    if (px.need.length) { st.textContent = px.need.length + ' of ' + px.heavy + ' 4K+ clip' + (px.heavy === 1 ? '' : 's') + ' need a proxy' + (px.msg ? ' · last run: ' + px.msg : ''); return; }
+    st.textContent = px.msg || (px.heavy ? 'All ' + px.heavy + ' 4K+ clip' + (px.heavy === 1 ? ' has a proxy' : 's have proxies') + (px.enabled ? '' : ' · proxies are off') : 'No 4K+ clips in this project');
   }
   async function pxMake() {
-    if (px.busy || state.busy) return;
-    await pxScan();
-    if (!px.need.length) {
+    px.failed = {}; px.msg = '';
+    var idle = !state.busy && !(typeof grade !== 'undefined' && grade.busy);
+    if (idle) await pxScan();
+    pxStart(idle ? px.need : []);
+    if (!pxBusy() && idle) {
+      await pxAttach();
       if (px.heavy && !px.enabled) { await evalJsx('lcProxyShow(1)'); px.enabled = true; }
-      pxRender(); return;
     }
-    px.busy = true; px.stop = false; px.msg = ''; pxRender();
-    var list = px.need.filter(function (c) { return !px.failed[c.media]; }), made = 0, attached = 0, failed = [], bar = $('pxprogress');
-    bar.hidden = false;
-    for (var i = 0; i < list.length && !px.stop; i++) {
-      var c = list[i];
-      var show = function (f) {
-        $('pxstate').textContent = 'Proxy ' + (i + 1) + ' of ' + list.length + ' · ' + c.name + ' · ' + Math.round(f * 100) + '%';
-        bar.firstChild.style.width = Math.round(100 * (i + f) / list.length) + '%';
-      };
-      show(0);
-      if (!PROXY.hasFile(c.out)) {                                        // a proxy made earlier (same name) is reused
-        var err = await new Promise(function (resolve) { px.job = PROXY.encode(state.ffmpeg, c.media, c.out, c.info, show, resolve); });
-        px.job = null;
-        if (err) { if (!px.stop) { failed.push(c.name); px.failed[c.media] = true; log('proxy ' + c.media + ': ' + err.message); } continue; }
-        made++;
-      }
-      for (var k = 0; k < c.ids.length; k++) {
-        var a = await evalJsx('lcProxyAttach(' + q(c.ids[k]) + ',' + q(c.out) + ')');
-        if (a === 'OK') attached++; else { failed.push(c.name); log('proxy attach ' + c.out + ': ' + a); }
-      }
-    }
-    if (attached) { await evalJsx('lcProxyShow(1)'); await evalJsx('lcSave()'); }
-    bar.firstChild.style.width = '100%'; setTimeout(function () { bar.hidden = true; }, 1200);
-    px.msg = (px.stop ? 'Stopped · ' : '') + (made ? made + ' made · ' : '') + attached + ' attached' + (failed.length ? ' · failed: ' + failed.join(', ') : '') + (attached ? ' · proxies on, project saved' : '');
-    px.busy = false;
-    await pxScan();
     pxRender();
   }
   $('pxmake').addEventListener('click', function () {
-    if (px.busy) { px.stop = true; if (px.job) px.job.cancel(); $('pxstate').textContent = 'Stopping…'; return; }
-    px.msg = ''; px.failed = {}; pxMake();
+    if (pxBusy()) {
+      px.stop = true; px.queue = []; px.runTotal = px.runDone + Object.keys(px.jobs).length;
+      Object.keys(px.jobs).forEach(function (m) { if (px.jobs[m].h) px.jobs[m].h.cancel(); });
+      $('pxstate').textContent = 'Stopping…'; return;
+    }
+    pxMake();
   });
   $('pxauto').addEventListener('click', function () {
     px.auto = !px.auto; store('lc:pxauto', px.auto ? '1' : '0'); pxRender();
     if (px.auto) pxTick();
   });
-  // Auto: watch the open project (clips dropped in by hand, or a build) and start as soon as a 4K+ clip has no proxy
+  // Auto: start from the Raw folder at once; while Premiere is idle, also pick up clips dropped into the project by hand
+  // and attach what is ready. Encoding never waits for Build, Ask Claude or the grade; only the Premiere calls do.
   var pxTicking = false;
   async function pxTick() {
-    if (pxTicking || px.busy || state.busy || (typeof grade !== 'undefined' && grade.busy)) return;
+    if (pxTicking) return;
     pxTicking = true;
     try {
-      await pxScan();
-      if (px.auto && !state.busy && px.need.some(function (c) { return !px.failed[c.media]; })) { pxTicking = false; return pxMake(); }
-      pxRender();
+      var idle = !state.busy && !(typeof grade !== 'undefined' && grade.busy);
+      if (idle && !px.attaching) await pxScan();
+      if (px.auto && !px.stop) pxStart(idle ? px.need : []);
+      if (idle) await pxAttach(); else pxRender();
     } catch (e) { log('proxy check: ' + e.message); }
     pxTicking = false;
   }
