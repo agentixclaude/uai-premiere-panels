@@ -11,7 +11,8 @@ OUT anchor = last word before the closing remarks.
 Uses faster-whisper (CPU, int8). bounds(path, dur) -> dict | None"""
 import os, re, subprocess, numpy as np
 
-MODEL = os.environ.get('LUMACUT_WHISPER', 'tiny.en')
+LOCAL_MODEL = os.path.expanduser('~/UAI Luma Cut/tmp/claude_ws/wt')
+MODEL = os.environ.get('LUMACUT_WHISPER') or (LOCAL_MODEL if os.path.isfile(os.path.join(LOCAL_MODEL, 'model.bin')) else 'tiny.en')
 EDGE = 25.0
 CLAUSE_GAP = 0.6           # a pause this long ends a clause
 RUN_GAP = 1.2              # a pause this long sets a mumble apart from the delivery
