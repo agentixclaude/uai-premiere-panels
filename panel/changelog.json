@@ -2,6 +2,32 @@
  "panel": "UAI Smart Export",
  "entries": [
   {
+   "version": "1.11.0",
+   "date": "2026-12-02T11:00",
+   "changes": [
+    {
+     "what": "AC rule",
+     "before": "4K, every file under 2 GB",
+     "now": "4K, same orientation, every file under 1.9 GB (a custom cap already under 2 GB is kept)"
+    },
+    {
+     "what": "Hardware encoding",
+     "before": "Normal export presets were CBR, so Media Encoder fell back to software encoding (slower)",
+     "now": "Every preset is H.264 VBR 1-pass, the mode Media Encoder hardware-encodes on the Mac"
+    },
+    {
+     "what": "QC: encoding check",
+     "before": "Codec check read codec, frame, fps and size only",
+     "now": "Also reads the Media Encoder log: a file encoded in software fails the codec check (shows HW when hardware)"
+    },
+    {
+     "what": "Gamma",
+     "before": "Banner + Set 1.96 (press twice)",
+     "now": "Auto 1.96 (on by default): a project that opens with no unsaved edits and another Viewer Gamma is set to 1.96 straight away (save, close, rewrite, reopen, backup kept). Edited projects still get the banner"
+    }
+   ]
+  },
+  {
    "version": "1.10.0",
    "date": "2026-11-27T15:00",
    "changes": [

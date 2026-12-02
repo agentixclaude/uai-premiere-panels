@@ -2,7 +2,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Luma%20Cut-1.11.0-fa914f?style=flat-square" alt="Luma Cut 1.11.0">
-  <img src="https://img.shields.io/badge/Smart%20Export-1.10.0-fa914f?style=flat-square" alt="Smart Export 1.10.0">
+  <img src="https://img.shields.io/badge/Smart%20Export-1.11.0-fa914f?style=flat-square" alt="Smart Export 1.11.0">
   <img src="https://img.shields.io/badge/Arena%20Hub-0.6.1-4f8cff?style=flat-square" alt="Arena Hub 0.6.1">
   <img src="https://img.shields.io/badge/Premiere%20MCP-1.31.0-3a3a3f?style=flat-square" alt="Premiere MCP 1.31.0">
   <img src="https://img.shields.io/badge/Premiere%20Pro-2020%2B-1c1c1e?style=flat-square" alt="Premiere Pro 2020+">
@@ -35,6 +35,12 @@
 | **Premiere MCP** | Lets Claude read and drive Premiere (timelines, clips, effects, exports). Team-tested version, one installer. | [`mcp/`](mcp/) |
 
 ## What's new
+**Smart Export 1.11.0** · 2026-12-02 11:30
+- **AC rule** — every file 4K, same orientation, under **1.9 GB** (was 2 GB; a custom cap under 2 GB is kept)
+- **Hardware encoding everywhere** — every preset is H.264 VBR 1-pass, the mode Media Encoder hardware-encodes. Fixes Normal export, whose CBR presets fell back to software encoding
+- **QC: encoding check** — reads the Media Encoder log; a file encoded in software fails, hardware shows (HW)
+- **Auto 1.96** (on by default) — a project that opens with another Viewer Gamma and no edits is set to 1.96 straight away: saved, backed up, rewritten, reopened (~10 s). Edited projects still get the banner. Works even though Premiere 27 unloads panels when the last project closes (a small helper finishes the job)
+
 **Luma Cut 1.11.0** · 2026-11-27 15:20
 - **Proxies, 3 at a time** — about 2.3× real time on the M1 Max (18 clips of 2.5 min: ~48 min → ~20 min)
 - **When proxies start** — the moment you choose the client folder (Auto on): read straight from the Raw folder, before New project, Ask Claude or Build
@@ -124,7 +130,7 @@ Needs a Mac, Premiere Pro 2020 or newer, Adobe Media Encoder (for Smart Export).
 
 **Every clip out as its own file, checked before it leaves.**
 
-- **Colour grading export:** one 4K H.264 file per enabled V1 clip, named after the clip, into the client's **Final Output**. AC folders: every file under 2 GB. Client folders: 8K → 4K at 4.5–4.8 GB, 4K under 2 GB.
+- **Colour grading export:** one 4K H.264 file per enabled V1 clip, named after the clip, into the client's **Final Output**. AC folders: every file under 1.9 GB. Client folders: 8K → 4K at 4.5–4.8 GB, 4K under 2 GB.
 - **Normal export:** whole sequence, clips by cuts or markers named “Clip …”; match source, medium bitrate, versioned names.
 - **QC** checks every file as soon as Media Encoder finishes; **Social** and **Review pack** copies are made from the passed master.
 - **Deliver** copies only passed files to Google Drive and prepares the Asana QC 1 / Slack hand-off for Claude.

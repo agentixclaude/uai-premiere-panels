@@ -1,6 +1,6 @@
-/* UAI Smart Export — Auto QC, Review pack, Social copy (1.10.0). Uses ffmpeg/ffprobe from Homebrew.
+/* UAI Smart Export — Auto QC, Review pack, Social copy (1.11.0). Uses ffmpeg/ffprobe from Homebrew.
    QC per file: start/end frames (black or frozen), loudness (EBU R128 integrated), duration vs timeline,
-   codec / frame size / frame rate / size band. Review pack: 720p copy under N MB, contact sheet (first/middle/last),
+   codec / frame size / frame rate / size band / hardware encoding (read from the Media Encoder log). Review pack: 720p copy under N MB, contact sheet (first/middle/last),
    cover PNG. Social: 1080 wide, 8 Mbps, fast start, loudness normalised to the target. */
 (function (root) {
   var nodeReq = (typeof cep_node !== 'undefined' && cep_node.require) ? cep_node.require : (typeof require !== 'undefined' ? require : null);
@@ -65,6 +65,28 @@
     return m && m[1] !== '-inf' ? parseFloat(m[1]) : null;
   }
 
+  // Media Encoder writes one entry per job to AMEEncodingLog.txt (UTF-16): "Output File: …" then "Video: …, Hardware
+  // Encoding" or "Software Encoding". Latest entry for this file wins. Returns 'hw', 'sw' or null (no entry / no log).
+  function encodingMode(file) {
+    try {
+      var os = nodeReq('os'), base = path.join(os.homedir(), 'Documents', 'Adobe', 'Adobe Media Encoder');
+      var dirs = fs.readdirSync(base).filter(function (d) { return /^\d/.test(d); })
+        .sort(function (a, b) { return parseFloat(b) - parseFloat(a); });
+      for (var i = 0; i < dirs.length; i++) {
+        var f = path.join(base, dirs[i], 'AMEEncodingLog.txt');
+        if (!fs.existsSync(f)) continue;
+        var buf = fs.readFileSync(f), txt = (buf[0] === 0xff && buf[1] === 0xfe) || buf[1] === 0 ? buf.toString('utf16le') : buf.toString('utf8');
+        var at = txt.lastIndexOf('Output File: ' + file);
+        if (at < 0) continue;
+        var seg = txt.slice(at, at + 1500);
+        if (/Software Encoding/.test(seg.split('Encoding Time')[0])) return 'sw';
+        if (/Hardware Encoding/.test(seg.split('Encoding Time')[0])) return 'hw';
+        return null;
+      }
+    } catch (e) {}
+    return null;
+  }
+
   // p = plan item (w, h, expectDur, fps, band {minGb,maxGb}), cfg = settings
   async function check(file, p, cfg) {
     var res = { file: file, at: Date.now(), checks: {}, pass: false, problemAt: null };
@@ -78,9 +100,11 @@
     if (p.w && (info.w !== p.w || info.h !== p.h)) probs.push(info.w + '×' + info.h + ', expected ' + p.w + '×' + p.h);
     if (p.fps && Math.abs(fps - p.fps) > 0.02) probs.push((Math.round(fps * 100) / 100) + ' fps, expected ' + (Math.round(p.fps * 100) / 100));
     if (p.band && p.band.maxGb && gb > p.band.maxGb) probs.push('over ' + p.band.maxGb + ' GB');
+    var enc = encodingMode(file);
+    if (enc === 'sw') probs.push('software encoding (Media Encoder): use a hardware preset');
     var note = p.band && p.band.minGb && gb < p.band.minGb ? ' · under ' + p.band.minGb + ' GB (short clip at the bitrate cap)' : '';
     c.codec = cfg.chkCodec === false ? { ok: null, txt: 'off' } :
-      { ok: !probs.length, txt: (info.codec || '?').toUpperCase() + ' · ' + info.w + '×' + info.h + ' · ' + (Math.round(fps * 100) / 100) + ' fps · ' + gb.toFixed(2) + ' GB' + (probs.length ? ' · ' + probs.join(', ') : note) };
+      { ok: !probs.length, txt: (info.codec || '?').toUpperCase() + (enc === 'hw' ? ' (HW)' : '') + ' · ' + info.w + '×' + info.h + ' · ' + (Math.round(fps * 100) / 100) + ' fps · ' + gb.toFixed(2) + ' GB' + (probs.length ? ' · ' + probs.join(', ') : note) };
     // duration
     if (cfg.chkDur === false || !(p.expectDur > 0)) c.dur = { ok: null, txt: cfg.chkDur === false ? 'off' : info.dur.toFixed(2) + ' s' };
     else {
@@ -182,7 +206,7 @@
     cp.execFile('/usr/bin/osascript', ['-e', 'display notification ' + JSON.stringify(String(text)) + ' with title ' + JSON.stringify(String(title))], function () {});
   }
 
-  var api = { FFPROBE: FFPROBE, FFMPEG: FFMPEG, probe: probe, check: check, edges: edges, loudness: loudness, reviewPack: reviewPack, social: social, frameAt: frameAt, notify: notify };
+  var api = { encodingMode: encodingMode, FFPROBE: FFPROBE, FFMPEG: FFMPEG, probe: probe, check: check, edges: edges, loudness: loudness, reviewPack: reviewPack, social: social, frameAt: frameAt, notify: notify };
   // CEP mixed context also defines `module`: always publish on the window too
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.UAIQC = api; else if (root) root.UAIQC = api;

@@ -165,7 +165,7 @@
           <option value="client">Client rule: 8K→4K 4.5–4.8 GB, 4K under 2 GB</option>
         </select>
       </label>
-      <div class="row tg" id="acvals"><span class="muted">AC cap</span><input id="capgb" type="number" min="0.2" step="0.1" value="2"><span class="muted">GB · max</span><input id="capmbps" type="number" min="5" step="5" value="200"><span class="muted">Mbps</span></div>
+      <div class="row tg" id="acvals"><span class="muted">AC cap</span><input id="capgb" type="number" min="0.2" step="0.1" value="1.9"><span class="muted">GB · max</span><input id="capmbps" type="number" min="5" step="5" value="200"><span class="muted">Mbps</span></div>
       <div class="note" id="clientvals">Client: 8K source → 4K at 4.5–4.8 GB, max 200 Mbps (a clip under about 3 min stays at 200 Mbps and comes out smaller). 4K source → stays 4K, max 90 Mbps, under 2 GB.</div>
       <div class="note">Normal export: match source (≤ 4K), medium bitrate VBR 1-pass, no size cap.</div>
       <label class="tg"><input id="replace" type="checkbox">Replace a file that already exists (else it is skipped)</label>
@@ -203,6 +203,7 @@
     <details data-sec="guard">
       <summary><b>Preview gamma guard</b><span class="muted" id="sum-guard"></span></summary>
       <label class="tg"><input type="checkbox" id="guard" checked>Warn when the project's Viewer Gamma is not 1.96 (QuickTime)</label>
+      <label class="tg"><input type="checkbox" id="autoGamma" checked>Auto 1.96: set it as soon as a project opens with no unsaved edits</label>
       <div class="note">Read from the saved project file. <b>Set 1.96</b> saves the project, closes it, changes only that setting and reopens it. It changes what you see in Premiere, never the exported file.</div>
     </details>
   </div>
@@ -230,8 +231,8 @@
     <div class="kv">
       <div><span>Format</span><b>H.264 MP4 · AAC 320</b></div>
       <div><span>Source</span><b>Original media, never proxies</b></div>
-      <div><span>AC client</span><b>4K · every file under 2 GB</b></div>
-      <div><span>Client</span><b>8K→4K 4.5–4.8 GB ≤ 200 Mbps · 4K ≤ 90 Mbps, under 2 GB</b></div>
+      <div><span>AC client</span><b>4K · same orientation · every file under 1.9 GB · hardware H.264</b></div>
+      <div><span>Client</span><b>8K→4K 4.5–4.8 GB ≤ 200 Mbps · 4K ≤ 90 Mbps, under 2 GB · hardware H.264</b></div>
       <div><span>Normal</span><b>Match source ≤ 4K · medium VBR</b></div>
       <div><span>Social</span><b>1080 wide · 8 Mbps · −14 LUFS</b></div>
     </div>

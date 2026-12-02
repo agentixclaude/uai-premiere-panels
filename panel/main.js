@@ -1,12 +1,14 @@
-/* UAI Smart Export — panel logic (1.10.0)
+/* UAI Smart Export — panel logic (1.11.0)
    Export:  Colour grading export = one Media Encoder job per enabled V1 clip, 4K, AC rule (under the cap) or Client rule
             (8K→4K 4.5–4.8 GB ≤200 Mbps, 4K ≤90 Mbps under 2 GB), file named after the clip, 1-frame clean edge.
+            Every preset is H.264 VBR 1-pass = Media Encoder hardware encoding (CBR / 2-pass fall back to software).
             Normal export = whole sequence, clips by cuts (cuts.js) or markers named "Clip …"; match source, medium VBR.
    Outputs: Master (the export) + optional Social copy and Review pack, both made from the master after it passes QC.
    QC:      each queued file is watched; when Media Encoder has finished it, qc.js checks frames, loudness, duration,
             codec/size. Results stay with the project.
    Deliver: passed files copied into a Google Drive for desktop folder, QC report, Asana/Slack prompt for Claude.
-   Guard:   warns when the saved project's Viewer Gamma is not 1.96 and can set it (save, close, rewrite, reopen). */
+   Guard:   warns when the saved project's Viewer Gamma is not 1.96 and can set it (save, close, rewrite, reopen);
+            with Auto 1.96 on, a project that opens unedited with another gamma is set to 1.96 straight away. */
 (function () {
   var nodeReq = (typeof cep_node !== 'undefined' && cep_node.require) ? cep_node.require : (typeof require !== 'undefined' ? require : null);
   var fs = nodeReq('fs'), path = nodeReq('path'), os = nodeReq('os'), cp = nodeReq('child_process'), zlib = nodeReq('zlib');
@@ -31,10 +33,10 @@
   function store(k, v) { try { if (v === undefined) return window.localStorage.getItem(k); if (v === null) window.localStorage.removeItem(k); else window.localStorage.setItem(k, v); } catch (e) {} return null; }
 
   // ---------- settings ----------
-  var DEF = { capGb: 2, capMbps: 200, rule: 'auto', replace: false, autostart: false,
+  var DEF = { capGb: 1.9, capMbps: 200, rule: 'auto', replace: false, autostart: false,
     tplGrade: '{Clip}', tplNormal: '{Project}_{Sequence}_{Clip}_{Ratio}_v{NN}', neverGrade: false, neverNormal: true,
     autoqc: true, chkFrames: true, chkLoud: true, lufs: -14, chkDur: true, chkCodec: true, notify: true,
-    pack720: true, packMB: 16, packSheet: true, packCover: true, guard: true, social: false, review: false,
+    pack720: true, packMB: 16, packSheet: true, packCover: true, guard: true, autoGamma: true, social: false, review: false,
     upMaster: true, upSocial: true, upReview: true, upReport: true, asanaOn: false, asanaProj: 'Creative Requests', slackOn: false, slackCh: '', driveAcct: '' };
   var cfg = {};
   (function loadCfg() {
@@ -49,6 +51,8 @@
     }
   })();
   function saveCfg() { store('cfg110', JSON.stringify(cfg)); }
+  // 1.11.0: AC cap moved from 2 GB to 1.9 GB (once; a custom cap under 2 GB is kept)
+  if (!store('cap19')) { if (!(cfg.capGb < 2)) cfg.capGb = 1.9; store('cap19', '1'); saveCfg(); }
 
   var state = { info: null, ninfo: null, mode: store('opt:mode') === 'normal' ? 'normal' : 'grade',
     scope: 'all', nscope: ({ cuts: 1, marks: 1 })[store('opt:nscope')] ? store('opt:nscope') : 'seq',
@@ -277,9 +281,9 @@
     x = setParam(x, 'ADBEVideoHeight', p.h);
     if (p.h > 2304 || p.w > 4096) x = setParam(x, 'ADBEVideoMPEGProfileLevel', 62);
     x = setParam(x, 'ADBEVideoTargetBitrate', p.mbps + '.');
+    x = setParam(x, 'ADBEVideoBitrateEncoding', 2);   // VBR 1-pass: the only mode Media Encoder hardware-encodes (1 = CBR → software)
     if (p.normal) {
       x = setParam(x, 'ADBEVideoMaxBitrate', p.maxMbps + '.');
-      x = setParam(x, 'ADBEVideoBitrateEncoding', 1);
       x = setParam(x, 'ADBEVideoFPS', p.fpsTicks);
     } else x = setParam(x, 'ADBEVideoMaxBitrate', Math.min(300, Math.round(p.mbps * 1.2)) + '.');
     x = x.replace(/<PresetName>[^<]*<\/PresetName>/, '<PresetName>UAI ' + (p.normal ? 'Normal Export ' : 'Smart Export ') + p.w + 'x' + p.h + ' ' + p.mbps + 'Mbps</PresetName>');
@@ -305,7 +309,7 @@
       if (ni && ni.error) status('status', ni.error, 'bad');
     }
     $('project').textContent = projName();
-    if (changed) { loadOutDir(); loadDeliver(); checkGamma(); }
+    if (changed) { loadOutDir(); loadDeliver(); checkGamma(); autoGamma(); }
     showOutDir(); render(); renderQC();
   }
   async function run() {
@@ -636,33 +640,45 @@
       bar.hidden = false; $('gammafix').className = ''; $('gammafix').textContent = 'Set 1.96'; $('gammafix').disabled = false;
     } catch (e) { bar.hidden = true; }
   }
+  // Auto 1.96: only right after a project opens and only if it has no unsaved edits, so nothing is lost and no
+  // undo history exists yet. Tried once per project per session (a project without a colour block stays on the banner).
+  state.gammaTried = {};
+  async function autoGamma() {
+    if (!cfg.guard || !cfg.autoGamma || !state.info || state.busy) return;
+    var file = state.info.projectPath;
+    if (state.gammaTried[file]) return;
+    state.gammaTried[file] = true;
+    if (Date.now() - (parseInt(store('gammaTry:' + file), 10) || 0) < 10 * 60000) return;   // tried in the last 10 min: banner only (no loop)
+    try { if (!readGamma(file).vals.some(function (v) { return v !== 196; })) return; } catch (e) { return; }
+    if ((await evalJsx('ugIsDirty()')) !== '0') return;   // edited or unknown: leave it to the banner
+    $('gammatext').innerHTML = '<b>Auto 1.96:</b> setting Viewer Gamma to 1.96 (save, close, reopen)…';
+    fixGamma(true);
+  }
   var gammaArm = 0;
-  async function fixGamma() {
+  async function fixGamma(force) {
     var btn = $('gammafix');
     if (!state.info) return;
+    if (force === true) { if (gammaArm) { clearTimeout(gammaArm); } gammaArm = 1; }
     if (!gammaArm) { btn.className = 'armed'; btn.textContent = 'Save + reopen?'; gammaArm = setTimeout(function () { gammaArm = 0; btn.className = ''; btn.textContent = 'Set 1.96'; }, 6000); return; }
     clearTimeout(gammaArm); gammaArm = 0; btn.disabled = true; btn.textContent = 'Reopening…';
     var file = state.info.projectPath;
-    var r = await evalJsx('ugSaveClose()');
-    if (!/^OK:/.test(r)) { btn.disabled = false; btn.className = ''; btn.textContent = 'Set 1.96'; $('gammatext').textContent = 'Could not save/close: ' + String(r).replace(/^ERR:/, ''); return; }
-    file = r.slice(3) || file;
+    store('gammaTry:' + file, String(Date.now()));
+    // Premiere 27 unloads panels when the last project closes: gamma-fix.sh (detached) backs up, rewrites, reopens.
+    var marker = path.join(os.tmpdir(), 'uai_gamma_' + Date.now() + '.closed'), appPath = '';
+    try { var mm = String(nodeReq('process').execPath).match(/^(.*?Premiere[^/]*\.app)\//); appPath = mm ? mm[1] : ''; } catch (e) {}
     try {
-      var g = readGamma(file), n = 0;
-      fs.mkdirSync(path.join(APP_DIR, 'backups'), { recursive: true });
-      fs.copyFileSync(file, path.join(APP_DIR, 'backups', path.basename(file, '.prproj') + '_' + Date.now() + '.prproj'));
-      var xml = g.xml.replace(/<ColorManagementSettings>([^<]*)<\/ColorManagementSettings>/g, function (m, body) {
-        try { var quoted = /&quot;/.test(body), j = JSON.parse(body.replace(/&quot;/g, '"')); j.sdrGamma = 196; n++; var s = JSON.stringify(j); return '<ColorManagementSettings>' + (quoted ? s.replace(/"/g, '&quot;') : s) + '</ColorManagementSettings>'; } catch (e) { return m; }
-      });
-      if (n) fs.writeFileSync(file, g.gz ? zlib.gzipSync(Buffer.from(xml, 'utf8')) : xml);
-      var o = await evalJsx('ugOpen(' + q(file) + ')');
-      if (!n) $('gammatext').textContent = 'This project has no colour settings block: set File › Project Settings › Color › Viewer Gamma to 1.96 by hand.';
-      else if (!/^OK/.test(o)) $('gammatext').textContent = 'Set to 1.96, but Premiere did not reopen it: open ' + path.basename(file) + ' again.';
-      btn.disabled = false;
-      setTimeout(function () { state.info = null; refresh(); }, 2000);
-    } catch (e) {
-      btn.disabled = false; $('gammatext').textContent = 'Stopped: ' + e.message + ' (project left as saved).';
-      await evalJsx('ugOpen(' + q(file) + ')');
+      cp.spawn('/bin/sh', [path.join(EXT_DIR, 'gamma-fix.sh'), file, marker, appPath, path.join(APP_DIR, 'backups')], { detached: true, stdio: 'ignore' }).unref();
+    } catch (e) { btn.disabled = false; btn.textContent = 'Set 1.96'; $('gammatext').textContent = 'Could not start the gamma helper: ' + e.message; return; }
+    var r = await evalJsx('ugSaveClose(' + q(marker) + ')');
+    if (!/^OK:/.test(r)) {
+      try { fs.writeFileSync(marker + '.cancel', '1'); } catch (e) {}
+      btn.disabled = false; btn.className = ''; btn.textContent = 'Set 1.96';
+      $('gammatext').textContent = 'Could not save/close: ' + String(r).replace(/^ERR:/, '') + ' (nothing changed).';
+      return;
     }
+    // still here (another project open): the helper reopens it in a few seconds
+    $('gammatext').textContent = 'Viewer Gamma set to 1.96 · reopening ' + path.basename(file) + '…';
+    setTimeout(function () { btn.disabled = false; state.info = null; refresh(); }, 6000);
   }
 
   // ---------- self-update (GitHub) ----------
@@ -721,7 +737,7 @@
   // ---------- settings panel ----------
   var BIND = { capgb: 'capGb', capmbps: 'capMbps', rule: 'rule', replace: 'replace', autostart: 'autostart', autoqc: 'autoqc', chkFrames: 'chkFrames',
     chkLoud: 'chkLoud', lufs: 'lufs', chkDur: 'chkDur', chkCodec: 'chkCodec', notify: 'notify', pack720: 'pack720', packMB: 'packMB', packSheet: 'packSheet',
-    packCover: 'packCover', guard: 'guard', 'up-master': 'upMaster', 'up-social': 'upSocial', 'up-review': 'upReview', 'up-report': 'upReport',
+    packCover: 'packCover', guard: 'guard', autoGamma: 'autoGamma', 'up-master': 'upMaster', 'up-social': 'upSocial', 'up-review': 'upReview', 'up-report': 'upReport',
     'asana-on': 'asanaOn', 'asana-proj': 'asanaProj', 'slack-on': 'slackOn', 'slack-ch': 'slackCh' };
   function readEl(el) { return el.type === 'checkbox' ? el.checked : el.type === 'number' ? (isFinite(parseFloat(el.value)) ? parseFloat(el.value) : null) : el.value; }
   function writeEl(el, v) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
@@ -749,7 +765,7 @@
     $('sum-name').textContent = tpl().length > 26 ? tpl().slice(0, 25) + '…' : tpl();
     $('sum-qc').textContent = cfg.autoqc ? [cfg.chkFrames, cfg.chkLoud, cfg.chkDur, cfg.chkCodec].filter(Boolean).length + ' checks' : 'off';
     $('sum-pack').textContent = cfg.review ? 'on · ' + cfg.packMB + ' MB' : 'off (chip on Export)';
-    $('sum-guard').textContent = cfg.guard ? 'on' : 'off';
+    $('sum-guard').textContent = cfg.guard ? (cfg.autoGamma ? 'auto 1.96' : 'warn only') : 'off';
   }
   $('tpl').addEventListener('input', function () { var v = $('tpl').value; if (state.mode === 'normal') cfg.tplNormal = v; else cfg.tplGrade = v; saveCfg(); render(); fillSettings(); });
   $('never').addEventListener('change', function () { if (state.mode === 'normal') cfg.neverNormal = $('never').checked; else cfg.neverGrade = $('never').checked; saveCfg(); render(); fillSettings(); });
@@ -816,6 +832,12 @@
   $('probestate').textContent = Q.FFPROBE && Q.FFMPEG ? 'ffmpeg found: QC, Social and Review pack work' : 'ffmpeg missing: QC, Social and Review pack need it (brew install ffmpeg)';
   $('probestate').className = 'chip ' + (Q.FFPROBE && Q.FFMPEG ? 'ok' : 'warn');
 
+  // notice a project switch within ~3 s even when the panel is not focused (Auto 1.96 runs before any edit)
+  setInterval(async function () {
+    if (state.busy || document.hidden === undefined) return;
+    var p = await evalJsx('ugProjectPath()');
+    if (p && (!state.info || state.info.projectPath !== p)) refresh();
+  }, 3000);
   var lastFocus = 0;
   window.addEventListener('focus', function () { var t = Date.now(); if (state.busy || t - lastFocus < 1500) return; lastFocus = t; refresh(); });
 

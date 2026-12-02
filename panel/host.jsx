@@ -313,13 +313,15 @@ function ugGotoSeq(seqId, sec) {
 }
 // Preview gamma guard: the setting lives only in the saved project file (ColorManagementSettings.sdrGamma) and has
 // no scripting call, so the fix = save, close, rewrite that one value, reopen (the panel does the rewrite).
-function ugSaveClose() {
+// marker (1.11.0): written after the close so gamma-fix.sh knows the file is free, even if the panel is unloaded.
+function ugSaveClose(marker) {
     try {
         var p = app.project;
         if (!p || !p.path) { return 'ERR:Open a saved project first.'; }
         var path = p.path;
         p.save();
         p.closeDocument(0, 0);
+        if (marker) { var f = new File(marker); if (f.open('w')) { f.write('closed'); f.close(); } }
         return 'OK:' + path;
     } catch (e) { return 'ERR:' + e.toString(); }
 }
@@ -329,6 +331,14 @@ function ugOpen(path) {
 function ugProjectPath() {
     try { return app.project && app.project.path ? app.project.path : ''; } catch (e) { return ''; }
 }
+// '0' only when we can tell the project has no edits yet: isDirty() if this build has it, else the QE undo
+// stack (0 steps = nothing done since it opened). '?' = cannot tell (callers then treat it as edited).
 function ugIsDirty() {
-    try { return app.project && app.project.isDirty && app.project.isDirty() ? '1' : '0'; } catch (e) { return '?'; }
+    try {
+        if (!app.project || !app.project.path) { return '?'; }
+        if (typeof app.project.isDirty === 'function') { return app.project.isDirty() ? '1' : '0'; }
+        app.enableQE();
+        var n = Number(qe.project.undoStackIndex());
+        return isNaN(n) ? '?' : (n > 0 ? '1' : '0');
+    } catch (e) { return '?'; }
 }

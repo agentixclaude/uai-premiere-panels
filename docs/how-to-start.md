@@ -35,7 +35,7 @@ The same steps are inside the panel: **Luma Cut › About › How to use**.
 12. **Final check & save learning**: first press lists what you changed, second press keeps it. Do this before export.
 
 ## 5 · Export (UAI Smart Export)
-13. Folder = the client's `Final Output`, **All** → **Export all**. Every clip: 4K, H.264, under 2 GB, named like the clip.
+13. Folder = the client's `Final Output`, **All** → **Export all**. Every clip: 4K, H.264 (hardware), under 1.9 GB for AC clients (Client rule: 8K → 4K at 4.5–4.8 GB), named like the clip.
 14. **Results › Verify files**: every row should pass.
 
 ## If something looks wrong

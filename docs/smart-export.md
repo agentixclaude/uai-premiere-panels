@@ -6,11 +6,18 @@
 
 - **Export all** queues each enabled clip on V1 as its own file, cut straight from the sequence, so grade and trim changes are always what exports.
 - File name = clip name (`CAM1-3918.mp4`); folder = the client's **Final Output** (or **Browse…**).
-- Every file is 4K in its sequence's orientation (3840×2160 or 2160×3840), H.264, Rec.709, AAC 320 kbps, and under the size cap (2 GB default); bitrate = min(200, 15200 ÷ seconds − 0.32) Mbps.
+- Every file is 4K in its sequence's orientation (3840×2160 or 2160×3840), H.264, Rec.709, AAC 320 kbps, and under the size cap (AC: 1.9 GB default); bitrate = min(200, cap × 0.95 × 8000 ÷ seconds − 0.32) Mbps. Every preset is VBR 1-pass, so Media Encoder always uses hardware encoding.
 - Source: always the original media, never proxies. Media Encoder renders the original files even while Premiere shows proxies, so 8K footage edited on proxies exports at full quality (checked 25 Nov 2026 with a proxy marked by a red box: the export contained none of it).
 - **Verify files** (Results tab) reads every output: exists, H.264, the expected frame size (ffprobe) and under the cap; only files that pass every check show *verified*.
 
 Existing files are skipped unless *Replace existing files* is ticked.
+
+## 1.11.0 — 1.9 GB, hardware encoding, Auto 1.96
+**AC rule.** Every file under 1.9 GB (was 2 GB). Saved settings at 2 GB move to 1.9 once; a custom cap already under 2 GB is kept. Client rule unchanged (8K → 4K 4.5–4.8 GB ≤ 200 Mbps; 4K ≤ 90 Mbps under 2 GB).
+
+**Hardware encoding.** Media Encoder only hardware-encodes H.264 at VBR 1-pass; CBR and 2-pass fall back to software (2.5× slower on 8K: 6:03 vs ~2:00 for a 2:22 clip). Every preset Smart Export writes is now VBR 1-pass — this fixes Normal export, whose presets were CBR. QC › codec check also reads `AMEEncodingLog.txt`: software-encoded files fail, hardware shows `(HW)`.
+
+**Auto 1.96.** Settings › Preview gamma guard › *Auto 1.96* (on by default). Within ~3 s of a project opening, if any Viewer Gamma in the saved file is not 1.96 and the project has no edits (QE undo stack = 0), Smart Export saves and closes it; `gamma-fix.sh` (runs on its own, because Premiere 27 unloads panels when the last project closes) backs the file up to `~/Library/Application Support/UAI Smart Export/backups`, sets every `sdrGamma` to 196 and reopens the project. Tested 2 Dec 2026: 2.40 → 1.96 and reopened in ~10 s. A project with edits keeps the banner; one try per project per 10 min (no loops). **Set 1.96** uses the same helper.
 
 ## 1.10.0 — layout, QC, delivery
 **Layout.** Tabs Export · QC · Deliver · About. Project type and What to export are two dropdowns. Outputs are chips (Master always, Social, Review pack). One **Output line** (`H.264 · rule · Auto QC · next file name`) opens **Export settings** (also the sliders button in the header), one section open at a time: Size + bitrate, Naming + versions, Auto QC, Review pack, Delivery set, Preview gamma guard.
