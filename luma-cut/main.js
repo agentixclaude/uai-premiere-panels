@@ -56,7 +56,7 @@
       { at: '2026-11-24T12:32', key: 'AC8_StevenDobson', client: 'AC8_StevenDobson', ac: true }]);
     if (moved) log('learning repair: ' + moved + ' reviews moved to their own client');
   } catch (e) { log('learning repair: ' + e.message); }
-  var state = { all: [], dup: { results: {}, checked: false, busy: false }, info: null, client: null, clips: [], skipped: [], mode: load('lc:mode') || 'standalone', plan: null, request: null, busy: false, armed: 0, ffmpeg: SPEECH.findFfmpeg() };
+  var state = { all: [], dup: { results: {}, checked: false, busy: false }, info: null, client: null, clips: [], skipped: [], mode: load('lc:mode2') || 'claude', cmode: load('lc:cmode') || 'auto', plan: null, request: null, busy: false, armed: 0, ffmpeg: SPEECH.findFfmpeg() };
 
   // ---------------- client folder ----------------
   function subdir(dir, re) {
@@ -67,6 +67,8 @@
     var m = base.match(/^AC\s*#?\s*(\d+)[\s\-–_]*(.*)$/i);
     var words = function (s) { return s.split(/[^A-Za-z0-9]+/).filter(Boolean).map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(''); };
     if (m) return 'AC' + m[1] + (m[2] ? '_' + words(m[2]) : '');
+    var h = base.match(/^#\s*(\d+)[\s\-–_]*(.*)$/);
+    if (h) return h[1] + (h[2] ? '_' + words(h[2]) : '');
     return words(base) || 'Client';
   }
   function isAc(folder) { return /(^|[^A-Za-z])AC\s*#?\s*\d+/i.test(path.basename(folder)) || /^AC([^A-Za-z]|$)/i.test(path.basename(folder)); }
@@ -83,14 +85,31 @@
     state.client.requestFile = path.join(state.client.projDir, 'luma_request.json');
     state.client.projectFile = path.join(state.client.projDir, state.client.name + '_GRADED.prproj');
     state.client.xmlFile = path.join(state.client.projDir, state.client.name + '_GRADED.xml');
+    if (state.info && state.info.open && insideDir(state.info.projectPath, dir)) state.client.projectFile = state.info.projectPath;
+    else { var ex = existingProject(state.client.projDir); if (ex) state.client.projectFile = ex; }
+    if (typeof px !== 'undefined' && px.queue.length) { px.queue = []; px.runTotal = px.runDone + Object.keys(px.jobs).length; }
     store('lc:client', dir);
     scanClips(); loadPlan(); renderClient();
     px.stop = false; px.failed = {};
     if (px.auto) setTimeout(pxTick, 0);                                  // proxies start from the Raw folder now, not after Build
   }
+  function insideDir(file, dir) { return !!file && !!dir && String(file).toLowerCase().indexOf(String(dir).toLowerCase().replace(/\/+$/, '') + '/') === 0; }
+  // a .prproj the editor already made in the client's project folder (e.g. Source/#177 Brian Houghton.prproj)
+  function existingProject(projDir) {
+    try { return fs.readdirSync(projDir).filter(function (n) { return /\.prproj$/i.test(n) && n.charAt(0) !== '.'; })
+      .map(function (n) { return path.join(projDir, n); }).sort(function (a, b) { return fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs; })[0] || null; } catch (e) { return null; }
+  }
+  // the client folder of an open project: up to 3 levels up, the first folder holding a Raw* folder (null when none)
+  function projectClientDir(projectPath) {
+    var d = path.dirname(String(projectPath));
+    for (var up = 0; up < 3 && d && d !== path.dirname(d); up++) { if (subdir(d, /^raw/i)) return d; d = path.dirname(d); }
+    return null;
+  }
+  function rawSig() { var c = state.client; if (!c || !c.rawDir) return ''; try { return fs.readdirSync(c.rawDir).filter(function (n) { return VIDEO_RE.test(n) && n.charAt(0) !== '.'; }).sort().join('|'); } catch (e) { return ''; } }
   function scanClips() {
     state.clips = []; state.skipped = []; state.all = []; state.dup = { results: {}, checked: false, busy: false };
     var c = state.client; if (!c || !c.rawDir) return;
+    c.rawSig = rawSig();
     var names = fs.readdirSync(c.rawDir).filter(function (n) { return VIDEO_RE.test(n) && n.charAt(0) !== '.'; }).sort();
     names.forEach(function (n) {
       var p = path.join(c.rawDir, n);
@@ -177,21 +196,27 @@
   }
   function renderMode() {
     Array.prototype.forEach.call($('mode').children, function (b) { b.className = b.getAttribute('data-v') === state.mode ? 'on' : ''; });
-    var claude = state.mode === 'claude';
+    var claude = state.mode === 'claude', auto = state.cmode === 'auto';
     $('claudebox').hidden = !claude;
+    Array.prototype.forEach.call($('cmode').children, function (b) { b.className = b.getAttribute('data-v') === state.cmode ? 'on' : ''; });
     $('modenote').textContent = claude
-      ? 'Claude checks faces for a closed mouth and open eyes and matches the grade per clip. Takes a few minutes per client.'
-      : state.ffmpeg ? 'Trims from the audio and applies the house grade. Runs in seconds, no Claude needed.'
+      ? (auto ? 'Start does it all: imports RAW into the project, starts proxies and Claude at the same time; the sequences build by themselves when Claude\'s plan is ready.'
+              : 'Start imports RAW, starts proxies and copies the prompt. Paste it into Claude (desktop app), then press Build when the plan is ready.')
+      : state.ffmpeg ? 'No Claude: face + audio trim and the house grade with learned values, on this Mac. Analyse and build in one press.'
                      : 'ffmpeg is not installed, so clips keep their full length and are flagged. Install it with: brew install ffmpeg';
     $('modenote').className = 'note' + (!claude && !state.ffmpeg ? ' tone-warn' : '');
+    $('claudestate').textContent = claudeRun.running ? claudeRun.phase : (claudeRun.msg || '');
+    $('claudestop').hidden = !claudeRun.running;
+    $('askclaude').hidden = !(claude && !auto && state.request && !claudePlanReady());
+    $('claudeacts').hidden = $('claudestop').hidden && $('askclaude').hidden;
     var ps = $('planstate');
     if (claudePlanReady()) {
       var flags = state.plan.clips.filter(function (x) { return x.flag; }).length;
       ps.textContent = 'Plan ready · ' + state.plan.clips.length + ' clips' + (flags ? ' · ' + flags + ' to check' : '');
       ps.className = 'chip ok';
-    } else if (state.request && claude) { ps.textContent = 'Waiting for Claude…'; ps.className = 'chip warn'; }
+    } else if (claudeRun.running || (state.request && claude)) { ps.textContent = claudeRun.running ? 'Claude planning…' : 'Waiting for Claude…'; ps.className = 'chip warn'; }
     else { ps.textContent = 'No plan yet'; ps.className = 'chip'; }
-    $('prompt').hidden = !(claude && state.request && !claudePlanReady());
+    $('prompt').hidden = !(claude && !auto && state.request && !claudePlanReady());
     if (!$('prompt').hidden) $('prompt').textContent = promptText();
   }
   function seqKey(c) { var k = XB.sizeKey(c); return k.tier + ' ' + k.orient; }
@@ -249,8 +274,11 @@
       np.hidden = inClient;
     }
     var b = $('build');
-    var ready = c && c.rawDir && state.clips.length && projectOk && !state.busy && !state.dup.busy && (state.mode === 'standalone' || claudePlanReady());
+    var starting = state.mode === 'claude' && !claudePlanReady();
+    var ready = c && c.rawDir && state.clips.length && !state.busy && !state.dup.busy && !claudeRun.running && (starting || projectOk);
     b.disabled = !ready;
+    if (starting) { b.className = 'primary' + (claudeRun.running ? ' busy' : ''); state.armed = 0;
+      b.textContent = claudeRun.running ? 'Claude is planning… sequences build when it is done' : (state.cmode === 'auto' ? 'Start · RAW + proxies + Claude, then build' : 'Start · RAW + proxies + copy prompt'); return; }
     if (state.armed && Date.now() - state.armed < 4000) { b.textContent = 'Click again to replace the Sequences bin'; b.className = 'primary armed'; return; }
     state.armed = 0; b.className = 'primary';
     var rebuild = projectOk && i.hasSequencesBin;
@@ -276,21 +304,123 @@
     state.request = req;
     return req;
   }
-  $('askclaude').addEventListener('click', async function () {
-    if (!state.client || !state.all.length) { setStatus('status', 'Choose a client folder with clips first.', 'warn'); return; }
-    if (!state.dup.checked) { setStatus('status', 'Checking for duplicate files first…'); if (!(await checkDupes(true))) { setStatus('status', 'Duplicate check failed. Press Check files to see why.', 'bad'); return; } }
-    try {
-      writeRequest();
-      var p = cp.spawn('/usr/bin/pbcopy'); p.stdin.end(promptText());
-      setStatus('status', 'Prompt copied. Paste it into Claude (desktop app, this computer). The plan appears here when Claude is done.', 'ok');
-    } catch (e) { setStatus('status', 'Could not write the request: ' + e.message, 'bad'); }
-    renderMode(); renderClips(); renderTarget();
+  function copyPrompt() { var p = cp.spawn('/usr/bin/pbcopy'); p.stdin.end(promptText()); }
+  $('askclaude').addEventListener('click', function () { if (state.request) { copyPrompt(); setStatus('status', 'Prompt copied again.', 'ok'); } });
+  Array.prototype.forEach.call($('cmode').children, function (b) {
+    b.addEventListener('click', function () { if (claudeRun.running) return; state.cmode = b.getAttribute('data-v'); store('lc:cmode', state.cmode); renderMode(); renderTarget(); });
   });
-  // watch for the plan while waiting
+  // ---- 1.12 Start: project open -> duplicates -> RAW imported -> proxies + Claude at the same time ----
+  var CLAUDE_BIN = [path.join(os.homedir(), '.local', 'bin', 'claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'].filter(function (f) { return fs.existsSync(f); })[0] || null;
+  var claudeRun = { running: false, child: null, phase: '', msg: '', stopped: false, built: '', started: 0, total: 0 };
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  async function startClaude() {
+    var c = state.client;
+    if (!c || !c.rawDir || !state.clips.length) { setStatus('status', 'No RAW clips found for this client.', 'warn'); return; }
+    if (state.busy || claudeRun.running) return;
+    state.busy = true; renderTarget(); claudeRun.msg = '';
+    try {
+      var info = await jsx('lcInfo()');
+      if (!info.open || !insideDir(info.projectPath, c.dir)) {
+        progress(0.05, 1, 'Opening the client project…');
+        fs.mkdirSync(c.projDir, { recursive: true });
+        var r = await evalJsx('lcNewProject(' + q(c.projectFile) + ')');
+        if (!/^OK/.test(r)) throw new Error('could not open the project: ' + String(r).replace(/^ERR:/, ''));
+        for (var t = 0; t < 20 && !(info.open && insideDir(info.projectPath, c.dir)); t++) { await sleep(500); info = await jsx('lcInfo()'); }
+        if (!info.open) throw new Error('the client project did not open');
+      }
+      state.info = info;
+      if (!state.dup.checked) { progress(0.15, 1, 'Checking for duplicate files…'); if (!(await checkDupes(true))) throw new Error('duplicate check failed (press Check files to see why)'); }
+      progress(0.3, 1, 'Importing ' + state.clips.length + ' RAW clips into the project…');
+      var imp = await jsx('lcImportRaw(' + q(state.clips.map(function (x) { return x.path; }).join('\n')) + ',"RAW")');
+      if (imp.error) throw new Error('RAW import: ' + imp.error);
+      await evalJsx('lcSave()');
+      px.stop = false; px.failed = {}; pxStart([]);
+      progress(0.6, 1, 'Writing the request for Claude…');
+      writeRequest();
+      log('start ' + c.name + ': RAW imported ' + imp.imported + ' (already ' + imp.already + '), request ' + state.request.requestId + ', mode ' + state.cmode);
+      $('progress').hidden = true;
+      state.busy = false;
+      if (state.cmode === 'auto') { runClaude(); setStatus('status', 'RAW in the project (' + (imp.imported + imp.already) + ' clips) · proxies running · Claude is planning. Sequences build by themselves.', 'ok'); }
+      else { copyPrompt(); setStatus('status', 'RAW in the project · proxies running · prompt copied. Paste it into Claude, then press Build when the plan is ready.', 'ok'); }
+    } catch (e) { state.busy = false; $('progress').hidden = true; setStatus('status', 'Stopped: ' + e.message, 'bad'); }
+    renderMode(); renderClips(); renderTarget(); setTimeout(pxAttach, 1500);
+  }
+  function autoPrompt() {
+    var c = state.client, py = PY || '/usr/bin/python3';
+    return 'Luma Cut AUTO run, started from the Premiere panel. Nobody is watching: do not ask questions, do not touch Premiere.\n' +
+      'Make the trim and grade plan for ' + c.name + '.\nRequest file: ' + c.requestFile + '\nEngine: ' + ENGINE_DIR + '\nLearning: ' + learn.ctx + '\n' +
+      '1) Run with Bash (timeout 600000): PYTHONPATH="$HOME/.lumacut_deps" ' + py + ' "' + path.join(ENGINE_DIR, 'luma_plan.py') + '" "' + c.requestFile + '" --budget 480\n' +
+      '   Repeat the same command until it prints "plan written". It uses the client\'s Proxies folder when a proxy exists, else the original.\n' +
+      '2) Read luma_plan.json and the learning file. Only for flagged clips, apply an approved learning rule where it clearly fits. Keep "source":"claude" and the same "requestId"; write valid JSON.\n' +
+      '3) Answer with one line: clips, flagged.';
+  }
+  function workDir() { return state.request ? path.join(os.homedir(), '.lumacut_work', state.request.client + '_' + state.request.requestId) : null; }
+  function runClaude() {
+    var c = state.client;
+    claudeRun.running = true; claudeRun.stopped = false; claudeRun.started = Date.now(); claudeRun.total = state.request.clips.length;
+    if (!CLAUDE_BIN) return runEngine('Claude Code is not on this Mac: the engine plans on its own');
+    var logf = path.join(c.projDir, 'luma_claude.log'), fd = fs.openSync(logf, 'w'), env = engineEnv();
+    claudeRun.phase = 'Claude is planning: face, mouth, eyes, transcript, light…';
+    var ch = cp.spawn(CLAUDE_BIN, ['-p', autoPrompt(), '--allowedTools', 'Bash,Read,Write,Edit,Glob,Grep', '--permission-mode', 'acceptEdits', '--add-dir', c.dir, '--add-dir', HOME_DIR],
+      { cwd: c.projDir, env: env, stdio: ['ignore', fd, fd] });
+    claudeRun.child = ch;
+    var done = function (why) {
+      if (claudeRun.child !== ch) return;
+      claudeRun.child = null; try { fs.closeSync(fd); } catch (e) {}
+      loadPlan();
+      if (claudePlanReady()) return planDone();
+      if (claudeRun.stopped) { claudeRun.running = false; claudeRun.msg = 'Stopped'; renderMode(); renderTarget(); return; }
+      log('claude auto ended without a plan: ' + why);
+      runEngine('Claude ended without a plan (' + why + '): the engine finishes it');
+    };
+    ch.on('exit', function (code) { done('exit ' + code); });
+    ch.on('error', function (e) { done(e.message); });
+    renderMode(); renderTarget();
+  }
+  function runEngine(why) {
+    var py = PY || '/usr/bin/python3';
+    claudeRun.running = true; claudeRun.phase = why + '…';
+    var ch = cp.spawn(py, [path.join(ENGINE_DIR, 'luma_plan.py'), state.client.requestFile, '--budget', '100000'], { cwd: ENGINE_DIR, env: engineEnv() });
+    claudeRun.child = ch;
+    var tail = '';
+    ch.stdout.on('data', function (d) { tail = (tail + d).slice(-2000); });
+    ch.stderr.on('data', function (d) { tail = (tail + d).slice(-2000); });
+    ch.on('exit', function (code) {
+      if (claudeRun.child !== ch) return;
+      claudeRun.child = null; loadPlan();
+      if (claudePlanReady()) return planDone();
+      claudeRun.running = false;
+      claudeRun.msg = claudeRun.stopped ? 'Stopped' : 'Engine stopped without a plan (exit ' + code + '). See lumacut.log.';
+      if (!claudeRun.stopped) { log('engine failed: ' + tail); setStatus('status', claudeRun.msg, 'bad'); }
+      renderMode(); renderTarget();
+    });
+    renderMode(); renderTarget();
+  }
+  function planDone() {
+    claudeRun.running = false;
+    var flags = state.plan.clips.filter(function (x) { return x.flag; }).length;
+    claudeRun.msg = 'Plan ready in ' + fmtDur((Date.now() - claudeRun.started) / 1000) + ' · ' + state.plan.clips.length + ' clips' + (flags ? ' · ' + flags + ' to check' : '');
+    $('cprogress').hidden = true;
+    renderMode(); renderClips(); renderTarget();
+    if (state.cmode === 'auto' && claudeRun.built !== state.plan.requestId) { claudeRun.built = state.plan.requestId; setStatus('status', 'Claude\'s plan is ready · building the sequences…', 'ok'); build({ auto: true }); }
+    else setStatus('status', 'Claude\'s plan is ready. Press Build.', 'ok');
+  }
+  $('claudestop').addEventListener('click', function () {
+    if (!claudeRun.child) return;
+    claudeRun.stopped = true; try { claudeRun.child.kill('SIGTERM'); } catch (e) {}
+  });
+  // watch for the plan (Manual: pasted into the Claude app) and show how many clips are analysed
   setInterval(function () {
-    if (!state.client || state.mode !== 'claude' || state.busy || claudePlanReady() || !state.request) return;
+    if (!state.client || state.mode !== 'claude' || claudePlanReady() || !state.request) return;
+    var wd = workDir(), n = 0, total = state.request.clips.length;
+    try { n = fs.readdirSync(wd).filter(function (f) { return /\.json$/.test(f); }).length; } catch (e) {}
+    if (claudeRun.running || n) {
+      var bar = $('cprogress'); bar.hidden = false; bar.firstChild.style.width = Math.round(100 * Math.min(n, total) / Math.max(1, total)) + '%';
+      if (claudeRun.running) { claudeRun.phase = claudeRun.phase.replace(/ · \d+ of \d+ clips.*$/, '') + ' · ' + Math.min(n, total) + ' of ' + total + ' clips analysed · ' + fmtDur((Date.now() - claudeRun.started) / 1000); $('claudestate').textContent = claudeRun.phase; }
+    }
+    if (state.busy || claudeRun.running) return;
     var was = !!state.plan; loadPlan();
-    if (claudePlanReady()) { renderMode(); renderClips(); renderTarget(); setStatus('status', 'Claude\'s plan is ready. Press Build.', 'ok'); }
+    if (claudePlanReady()) planDone();
     else if (state.plan && !was) { renderClips(); }
   }, 3000);
 
@@ -405,12 +535,13 @@
     $('progress').hidden = false; $('progress').firstChild.style.width = Math.round(100 * i / Math.max(1, n)) + '%';
     setStatus('status', text);
   }
-  async function build() {
+  async function build(opts) {
+    var auto = !!(opts && opts.auto === true);
     if (state.busy) return;
     var info = await jsx('lcInfo()');
     state.info = info.error ? null : info;
     if (!info.open) { renderTarget(); setStatus('status', 'Open the client project, or press New project for this client.', 'warn'); return; }
-    if (info.hasSequencesBin && !(state.armed && Date.now() - state.armed < 4000)) { state.armed = Date.now(); renderTarget(); setTimeout(renderTarget, 4100); return; }
+    if (info.hasSequencesBin && !auto && !(state.armed && Date.now() - state.armed < 4000)) { state.armed = Date.now(); renderTarget(); setTimeout(renderTarget, 4100); return; }
     state.armed = 0;
     var lut = findLut(info.appPath);
     if (!lut) { setStatus('status', 'Premiere\'s ALEXA LUT was not found. Reinstall Premiere Pro.', 'bad'); return; }
@@ -437,6 +568,7 @@
       progress(0.95, 1, 'Importing into Premiere…');
       var imp = await jsx('lcImportXml(' + q(state.client.xmlFile) + ')');
       if (imp.error) throw new Error(imp.error.replace(/^ERR:/, ''));
+      var dr = await evalJsx('lcDropRawBin("RAW")'); log('raw bin after build: ' + dr);
       var cols = fs.readFileSync(path.join(EXT_DIR, 'columns', 's-log.xml'), 'utf8');
       await evalJsx('lcColumns(' + q(cols) + ')');
       await evalJsx('lcSave()');
@@ -454,7 +586,7 @@
     setTimeout(function () { $('progress').hidden = true; }, 1200);
     await refresh();
   }
-  $('build').addEventListener('click', build);
+  $('build').addEventListener('click', function () { if (state.mode === 'claude' && !claudePlanReady()) startClaude(); else build(); });
   $('dupcheck').addEventListener('click', function () { if (!state.busy) checkDupes(false); });
 
   // ---------------- proxies: 1080p ProRes Proxy for 4K–8K clips, attached in Premiere ----------------
@@ -645,7 +777,7 @@
   Array.prototype.forEach.call($('mode').children, function (b) {
     b.addEventListener('click', function () {
       if (state.busy) return;
-      state.mode = b.getAttribute('data-v'); store('lc:mode', state.mode);
+      state.mode = b.getAttribute('data-v'); store('lc:mode2', state.mode);
       loadPlan(); renderMode(); renderClips(); renderTarget(); setStatus('status', '');
     });
   });
@@ -655,11 +787,18 @@
     var info = await jsx('lcInfo()');
     state.info = info.error ? null : info;
     $('project').textContent = info.error ? info.error : info.open ? info.projectName.replace(/\.prproj$/i, '') : 'No project open';
-    // follow the open project to its client folder when none is chosen
-    if (!state.client && info.open) {
-      var guess = path.dirname(path.dirname(info.projectPath));
-      if (subdir(guess, /^raw/i)) openClient(guess);
+    // 1.12: the client folder always follows the OPEN project (before, the last picked folder stuck after switching)
+    if (info.open && !state.busy && !claudeRun.running) {
+      var own = projectClientDir(info.projectPath);
+      if (own && (!state.client || !samePath(own, state.client.dir))) {
+        openClient(own);
+        setStatus('status', 'Client folder follows the open project: ' + path.basename(own) + ' · ' + state.clips.length + ' clips in ' + (state.client.rawRel || 'no Raw folder'), 'ok');
+      } else if (own && state.client) {
+        state.client.projectFile = info.projectPath;
+        if (rawSig() !== state.client.rawSig) { scanClips(); setStatus('status', 'RAW folder changed · ' + state.clips.length + ' clips', 'ok'); }
+      }
     }
+    if (!state.client && !info.open) { var last = load('lc:client'); if (last && fs.existsSync(last)) openClient(last); }
     if (state.client && !state.busy) { loadPlan(); }
     var pc = $('projchip');
     if (info.open && state.client) {
@@ -1461,8 +1600,7 @@
 
   // ---------------- start ----------------
   checkUpdate();
-  var last = load('lc:client');
-  if (last && fs.existsSync(last)) openClient(last); else renderClient();
+  renderClient();
   resumePendingApply();
   var lastFocus = 0;     // one re-read per return to the panel; never while building, applying or saving images
   window.addEventListener('focus', function () {

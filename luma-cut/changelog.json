@@ -2,6 +2,47 @@
  "panel": "UAI Luma Cut",
  "entries": [
   {
+   "version": "1.12.0",
+   "date": "2026-12-03T14:00",
+   "changes": [
+    {
+     "what": "Client folder",
+     "before": "the last folder picked in Build stuck, so a new client's project still showed the old client (#177)",
+     "now": "follows the open project by itself (any folder named Raw / RAW / Raw Data, project in Source or Project File); RAW is re-read when its files change"
+    },
+    {
+     "what": "Default mode",
+     "before": "Standalone first, Claude as a switch",
+     "now": "Claude first, with Auto or Manual; Standalone is its own choice"
+    },
+    {
+     "what": "Start (Claude)",
+     "before": "Ask Claude, paste the prompt, wait, press Build; RAW only came in with the build",
+     "now": "one Start: project opened, duplicates checked, every RAW clip imported, proxies + Claude start at the same time"
+    },
+    {
+     "what": "Claude Auto",
+     "before": "the plan needed the Claude desktop app and a paste",
+     "now": "Claude Code runs on this Mac in the background, then the sequences build by themselves; if Claude is missing or stops, the engine finishes the plan"
+    },
+    {
+     "what": "Claude Manual",
+     "before": "Ask Claude button",
+     "now": "Start copies the prompt; paste it into Claude, press Build when the plan is ready"
+    },
+    {
+     "what": "Project panel after Build",
+     "before": "only the build's clips + Sequences",
+     "now": "the RAW bin from Start is removed when the sequences use the build's own clips (files + Sequences stay)"
+    },
+    {
+     "what": "Client names",
+     "before": "#177 Brian Houghton -> 177BrianHoughton",
+     "now": "177_BrianHoughton (sequences 177_BrianHoughton_8K_HZ ...)"
+    }
+   ]
+  },
+  {
    "version": "1.11.0",
    "date": "2026-11-27T15:20",
    "changes": [

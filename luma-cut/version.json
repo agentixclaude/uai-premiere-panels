@@ -1,1 +1,1 @@
-{"version": "1.11.0", "notes": "Proxies start the moment you choose the client folder, 3 at a time, and keep going during Ask Claude and Build; attached by file, so a build no longer loses them"}
+{"version": "1.12.0", "notes": "Claude is the default: Start imports RAW, starts proxies and Claude at the same time, sequences build by themselves (Auto) or after you paste the prompt (Manual). The client folder follows the open project."}

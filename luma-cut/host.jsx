@@ -557,6 +557,65 @@ function uaiHistory(dir) {
     } catch (e) { return 'ERR:' + e.toString(); }
 }
 
+// ---------------- 1.12: RAW import at Start ----------------
+// Imports every RAW clip that is not in the project yet (by media path) into a top-level bin, so the editor sees the
+// footage and proxies can attach while Claude plans. list = "path\npath...". Returns {"imported":n,"already":n}.
+function lcImportRaw(list, binName) {
+    try {
+        var p = app.project;
+        if (!p || !p.path) { return '{"error":"No project open"}'; }
+        var want = String(list).split('\n'), have = {}, stack = [p.rootItem];
+        while (stack.length) {
+            var b = stack.pop();
+            for (var i = 0; i < b.children.numItems; i++) {
+                var it = b.children[i];
+                if (it.type === ProjectItemType.BIN) { stack.push(it); continue; }
+                try { var m = it.getMediaPath(); if (m) { have[m] = true; } } catch (e1) {}
+            }
+        }
+        var todo = [], already = 0;
+        for (var w = 0; w < want.length; w++) {
+            if (!want[w]) { continue; }
+            if (have[want[w]]) { already++; } else { todo.push(want[w]); }
+        }
+        if (!todo.length) { return '{"imported":0,"already":' + already + '}'; }
+        var bin = lcRootBin(binName) || p.rootItem.createBin(binName);
+        p.importFiles(todo, true, bin, false);
+        return '{"imported":' + todo.length + ',"already":' + already + '}';
+    } catch (e) { return lcErr(e); }
+}
+// After Build: the XML brings its own clips. The RAW bin from Start is removed when no sequence uses its clips
+// (Project panel = files + Sequences), kept when Premiere reused them for the sequences.
+function lcDropRawBin(binName) {
+    try {
+        var bin = lcRootBin(binName);
+        if (!bin) { return 'OK:none'; }
+        var used = {}, p = app.project;
+        for (var s = 0; s < p.sequences.numSequences; s++) {
+            var seq = p.sequences[s], groups = [seq.videoTracks, seq.audioTracks];
+            for (var g = 0; g < 2; g++) {
+                for (var t = 0; t < groups[g].numTracks; t++) {
+                    var clips = groups[g][t].clips;
+                    for (var c = 0; c < clips.numItems; c++) {
+                        try { if (clips[c].projectItem) { used[clips[c].projectItem.nodeId] = true; } } catch (e1) {}
+                    }
+                }
+            }
+        }
+        var stack = [bin];
+        while (stack.length) {
+            var b = stack.pop();
+            for (var i = 0; i < b.children.numItems; i++) {
+                var it = b.children[i];
+                if (it.type === ProjectItemType.BIN) { stack.push(it); continue; }
+                if (used[it.nodeId]) { return 'OK:kept'; }
+            }
+        }
+        bin.deleteBin();
+        return 'OK:removed';
+    } catch (e) { return 'ERR:' + e.toString(); }
+}
+
 // ---------------- Proxies ----------------
 // Every clip in the project that points at a media file, in every bin, with whether a proxy is attached.
 function lcProxyList() {

@@ -33,7 +33,7 @@
 <div class="tab" id="tab-build">
   <section>
     <div class="cap"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3z"/></svg><span>Client folder</span><span id="acchip" class="chip end" hidden></span></div>
-    <div id="clientdir" class="path empty">Choose the client's folder (the one holding Raw Data and Project File).</div>
+    <div id="clientdir" class="path empty">Open the client's project in Premiere: the folder is found by itself.</div>
     <div class="row">
       <button id="browse"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3z"/></svg>Choose folder…</button>
       <button id="reveal" class="ghost" disabled><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3h8v8M21 3l-9 9M10 5H4v15h15v-6"/></svg>Open in Finder</button>
@@ -44,17 +44,26 @@
   <section>
     <div class="cap"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 13 13M8 16 21 3"/></svg><span>Trim and grade</span></div>
     <div class="seg" id="mode">
-      <button data-v="standalone" class="on"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/></svg>Standalone</button>
-      <button data-v="claude"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/></svg>Claude</button>
+      <button data-v="claude" class="on"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/></svg>Claude</button>
+      <button data-v="standalone"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/></svg>Standalone</button>
     </div>
-    <div id="modenote" class="note"></div>
-    <div id="claudebox" class="claude" hidden>
+    <div id="claudebox" class="claude">
       <div class="row spread">
-        <button id="askclaude"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/></svg>Ask Claude</button>
+        <div class="seg small" id="cmode">
+          <button data-v="auto" class="on" title="Start does everything: RAW imported, proxies, Claude plans in the background, sequences build by themselves">Auto</button>
+          <button data-v="manual" title="Start imports RAW, starts proxies and copies the prompt; you paste it into Claude and press Build">Manual</button>
+        </div>
         <span id="planstate" class="chip">No plan yet</span>
       </div>
+      <div id="claudestate" class="muted"></div>
+      <div class="progress" id="cprogress" hidden><div></div></div>
       <div id="prompt" class="prompt" hidden></div>
+      <div class="row" id="claudeacts" hidden>
+        <button id="askclaude" class="ghost">Copy prompt again</button>
+        <button id="claudestop" class="ghost" hidden>Stop Claude</button>
+      </div>
     </div>
+    <div id="modenote" class="note"></div>
   </section>
 
   <section>
