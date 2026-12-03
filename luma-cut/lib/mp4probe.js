@@ -55,6 +55,13 @@ function parseTrak(buf, trak) {
     var e = stsd.start + 8;                               // first sample entry
     t.codec = buf.toString('latin1', e + 4, e + 8);
     t.codedW = buf.readUInt16BE(e + 8 + 24); t.codedH = buf.readUInt16BE(e + 8 + 26);
+    // colour tag after the 86-byte visual sample entry: transfer 1 = Rec.709, 16 = PQ, 18 = HLG (phones); S-Log has none
+    var eEnd = Math.min(stsd.end, e + buf.readUInt32BE(e));
+    children(buf, e + 86, eEnd).forEach(function (k) {
+      if (k.type !== 'colr') return;
+      var ct = buf.toString('latin1', k.start, k.start + 4);
+      if (ct === 'nclx' || ct === 'nclc') { t.primaries = buf.readUInt16BE(k.start + 4); t.transfer = buf.readUInt16BE(k.start + 6); }
+    });
   }
   var stts = find(buf, stbl, 'stts');
   if (stts) {
@@ -91,7 +98,8 @@ function probe(file) {
     return {
       w: vertical ? codedH : codedW, h: vertical ? codedW : codedH, raw_w: codedW, raw_h: codedH,
       rot: v.rot || 0, fps: fps, frames: v.samples || Math.floor(v.duration / v.timescale * fps),
-      seconds: v.duration / v.timescale, codec: v.codec || '', audio: hasAudio
+      seconds: v.duration / v.timescale, codec: v.codec || '', audio: hasAudio,
+      transfer: v.transfer === undefined ? null : v.transfer, primaries: v.primaries === undefined ? null : v.primaries
     };
   } finally { fs.closeSync(fd); }
 }

@@ -115,7 +115,7 @@
       var p = path.join(c.rawDir, n);
       try {
         var m = MP4.probe(p);
-        state.all.push({ file: n, path: p, rel: path.relative(c.dir, p), w: m.w, h: m.h, raw_w: m.raw_w, raw_h: m.raw_h, rot: m.rot, fps: m.fps, frames: m.frames, seconds: m.seconds });
+        state.all.push({ file: n, path: p, rel: path.relative(c.dir, p), w: m.w, h: m.h, raw_w: m.raw_w, raw_h: m.raw_h, rot: m.rot, fps: m.fps, frames: m.frames, seconds: m.seconds, transfer: m.transfer });
       } catch (e) { state.skipped.push({ file: n, why: e.message }); }
     });
     // duplicates are decided by content (lib/dupes.js); a stored answer is reused while every file is unchanged
@@ -553,8 +553,9 @@
     try {
       var plan = state.mode === 'claude' ? state.plan : await standalonePlan(progress);
       if (state.mode === 'claude' && !claudePlanReady()) throw new Error('Claude\'s plan is not ready yet');
-      var keepFiles = {}; state.clips.forEach(function (c) { keepFiles[c.file] = true; });
-      plan = Object.assign({}, plan, { clips: plan.clips.filter(function (x) { return keepFiles[x.file]; }) });   // identical copies never reach the timeline
+      var keepFiles = {}; state.clips.forEach(function (c) { keepFiles[c.file] = c; });
+      plan = Object.assign({}, plan, { clips: plan.clips.filter(function (x) { return keepFiles[x.file]; })
+        .map(function (x) { return Object.assign({}, x, { transfer: keepFiles[x.file].transfer, rot: keepFiles[x.file].rot }); }) });   // colour tag + rotation from the file   // identical copies never reach the timeline
       progress(0.9, 1, 'Writing the XML…');
       var template = fs.readFileSync(path.join(EXT_DIR, 'lumetri', 'filter.xml'), 'utf8');
       var res = XB.build(plan, { template: template, lutPath: lut });

@@ -2,6 +2,27 @@
  "panel": "UAI Luma Cut",
  "entries": [
   {
+   "version": "1.12.1",
+   "date": "2026-12-03T17:35",
+   "changes": [
+    {
+     "what": "Phone verticals (iPhone .MOV, rotation +90)",
+     "before": "always rotated -90 like Sony verticals, so they came in upside down (#129, #177 A001 clips)",
+     "now": "rotation follows the file: Sony -90, phone +90"
+    },
+    {
+     "what": "Rec.709 / HDR sources (phones)",
+     "before": "got the S-Log ALEXA LUT + house grade: crushed, oversaturated, orange skin",
+     "now": "detected from the file's colour tag (Rec.709 / PQ / HLG): no LUT, neutral Lumetri, flagged so Check light & colour sets the values. Sony S-Log clips are unchanged"
+    },
+    {
+     "what": "A001 clips",
+     "before": "graded like any clip",
+     "now": "rule: any clip named A001… never gets the S-Log LUT or house grade (neutral Lumetri, flagged), even without a colour tag"
+    }
+   ]
+  },
+  {
    "version": "1.12.0",
    "date": "2026-12-03T14:00",
    "changes": [

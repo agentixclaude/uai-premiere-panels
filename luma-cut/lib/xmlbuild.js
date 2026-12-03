@@ -10,6 +10,11 @@
 
 var GRADE_KEYS = ['Temperature', 'Tint', 'Saturation', 'Exposure', 'Contrast', 'Highlights', 'Shadows', 'Whites', 'Blacks'];
 var HOUSE = { Exposure: 0, Contrast: 19, Highlights: 8, Shadows: -6, Saturation: 108, Tint: 2, Temperature: 0, Whites: 0, Blacks: 0 };
+// Rec.709 / HDR phone footage (not S-Log): no ALEXA LUT, neutral Lumetri; Grade > Check light & colour sets the values
+var NEUTRAL = { Exposure: 0, Contrast: 0, Highlights: 0, Shadows: 0, Saturation: 100, Tint: 0, Temperature: 0, Whites: 0, Blacks: 0 };
+// user rule (3 Dec): A001* clips (phone) never get the S-Log grade, whatever their colour tag says
+function noSlog(file) { return /^A001/i.test(String(file || '')); }
+function isDisplayReferred(transfer) { return [1, 6, 14, 15, 16, 18].indexOf(Number(transfer)) >= 0; }
 
 function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
@@ -45,21 +50,23 @@ function lutParam(lutPath) {
   if (!lutPath) return '';
   return Buffer.from(String(lutPath) + '\u0000', 'utf16le').toString('base64');
 }
-function lumetriFilter(template, grade, lutPath) {
+function lumetriFilter(template, grade, lutPath, base) {
   var g = {}, k;
-  for (k in HOUSE) g[k] = HOUSE[k];
+  for (k in (base || HOUSE)) g[k] = (base || HOUSE)[k];
   for (k in (grade || {})) if (GRADE_KEYS.indexOf(k) >= 0 && isFinite(Number(grade[k]))) g[k] = Number(grade[k]);
   var out = template.replace('{{NAME}}', 'S-Log Lumetri').replace('{{LUT}}', lutParam(lutPath));
   GRADE_KEYS.forEach(function (key) { out = out.split('{{' + key + '}}').join(fmt(g[key])); });
   if (/\{\{[A-Za-z]+\}\}/.test(out)) throw new Error('Lumetri template has an unfilled value');
   return out;
 }
+// rotation as the file says it: Sony verticals are -90, phone verticals (iPhone .MOV) are +90 (#129, 3 Dec: -90 put them upside down)
+function rotValue(rot) { var r = ((Number(rot) || 0) % 360 + 360) % 360; return r === 90 ? 90 : -90; }
 function motionFilter(c) {
   if (!isVertical(c.rot)) return '';
   return '<filter><effect><name>Basic Motion</name><effectid>basic</effectid><effectcategory>motion</effectcategory>' +
     '<effecttype>motion</effecttype><mediatype>video</mediatype>' +
     '<parameter authoringApp="PremierePro"><parameterid>scale</parameterid><name>Scale</name><valuemin>0</valuemin><valuemax>1000</valuemax><value>100</value></parameter>' +
-    '<parameter authoringApp="PremierePro"><parameterid>rotation</parameterid><name>Rotation</name><valuemin>-8640</valuemin><valuemax>8640</valuemax><value>-90</value></parameter>' +
+    '<parameter authoringApp="PremierePro"><parameterid>rotation</parameterid><name>Rotation</name><valuemin>-8640</valuemin><valuemax>8640</valuemax><value>' + rotValue(c.rot) + '</value></parameter>' +
     '</effect></filter>';
 }
 function fileXml(c, first) {
@@ -127,7 +134,7 @@ function build(plan, opts) {
     return {
       uid: i + 1, file: c.file, path: c.path, w: w, h: h, rot: Number(c.rot) || 0,
       raw_w: vert ? h : w, raw_h: vert ? w : h, frames: frames, rate: rateOf(c.fps),
-      inF: fi, outF: fo, flag: c.flag ? String(c.flag) : '', grade: c.grade || {}
+      inF: fi, outF: fo, flag: c.flag ? String(c.flag) : '', grade: c.grade || {}, rec709: isDisplayReferred(c.transfer) || noSlog(c.file)
     };
   });
   var groups = {}, order = [];
@@ -148,7 +155,9 @@ function build(plan, opts) {
       var e0 = Math.min(EDGE, c.inF), e1 = Math.min(EDGE, c.frames - 1 - c.outF);
       var fi = c.inF - e0, fo = c.outF + 1 + e1;   // out is exclusive inside the XML
       s.addPiece(c, 0, fi, false, '', seen);
-      var b0 = s.addPiece(c, fi, fo, true, lumetriFilter(opts.template, c.grade, opts.lutPath), seen);
+      var lum = c.rec709 ? lumetriFilter(opts.template, {}, '', NEUTRAL) : lumetriFilter(opts.template, c.grade, opts.lutPath);
+      if (c.rec709) c.flag = (c.flag ? c.flag + '; ' : '') + 'not S-Log (A001 / Rec.709 phone): no LUT, neutral grade - check light & colour';
+      var b0 = s.addPiece(c, fi, fo, true, lum, seen);
       var rv = /REVIEW|check/i.test(c.flag);
       s.marker(b0 + e0, 'IN ' + c.file, rv ? 'REVIEW: ' + c.flag : 'IN: mouth closed, no teeth, eyes open, hands at rest, still', rv ? 'Red' : 'Green');
       s.marker(b0 + (fo - fi) - 1 - e1, 'OUT ' + c.file, rv ? 'REVIEW: ' + c.flag : 'OUT: mouth closed, no teeth, eyes open, hands at rest, still', rv ? 'Red' : 'Green');
@@ -162,4 +171,4 @@ function build(plan, opts) {
   return { xml: xml, sequences: summary, review: clips.filter(function (c) { return c.flag; }).map(function (c) { return c.file; }) };
 }
 
-module.exports = { build: build, fmt: fmt, pathurl: pathurl, lumetriFilter: lumetriFilter, sizeKey: sizeKey, rateOf: rateOf, HOUSE: HOUSE, GRADE_KEYS: GRADE_KEYS };
+module.exports = { build: build, noSlog: noSlog, rotValue: rotValue, isDisplayReferred: isDisplayReferred, fmt: fmt, pathurl: pathurl, lumetriFilter: lumetriFilter, sizeKey: sizeKey, rateOf: rateOf, HOUSE: HOUSE, GRADE_KEYS: GRADE_KEYS };
