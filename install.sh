@@ -2,9 +2,11 @@
 # UAI panels for Adobe Premiere Pro (macOS) — installs or updates:
 #   UAI Smart Export  (Window > Extensions > UAI Smart Export)
 #   UAI Luma Cut      (Window > Extensions > UAI Luma Cut) + its Claude-mode engine in ~/UAI Luma Cut/engine
-# Usage: install.sh            both panels
+#   Agentix Arena Hub (Window > Extensions > Agentix Arena Hub), from github.com/agentixclaude/agentix-arena-hub
+# Usage: install.sh            all three panels
 #        install.sh export     UAI Smart Export only
 #        install.sh lumacut    UAI Luma Cut only
+#        install.sh arenahub   Agentix Arena Hub only
 set -e
 REPO="agentixclaude/uai-premiere-panels"
 EXT="$HOME/Library/Application Support/Adobe/CEP/extensions"
@@ -50,6 +52,12 @@ if [ "$WHAT" = "all" ] || [ "$WHAT" = "lumacut" ]; then
       echo "Note: ffmpeg is not installed. Standalone trim needs it: install Homebrew (brew.sh), then run: brew install ffmpeg"
     fi
   fi
+fi
+
+if [ "$WHAT" = "all" ] || [ "$WHAT" = "arenahub" ]; then
+  # Arena Hub lives in its own repo and has its own installer (panel + ffmpeg / yt-dlp / whisper-cpp)
+  curl -fsSL https://raw.githubusercontent.com/agentixclaude/agentix-arena-hub/main/install.sh | bash \
+    || echo "Agentix Arena Hub could not be installed. Run its installer later: see github.com/agentixclaude/agentix-arena-hub"
 fi
 
 # Premiere only loads unsigned panels when Adobe's panel developer mode is on.

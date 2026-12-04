@@ -349,7 +349,7 @@
     var c = state.client, py = PY || '/usr/bin/python3';
     return 'Luma Cut AUTO run, started from the Premiere panel. Nobody is watching: do not ask questions, do not touch Premiere.\n' +
       'Make the trim and grade plan for ' + c.name + '.\nRequest file: ' + c.requestFile + '\nEngine: ' + ENGINE_DIR + '\nLearning: ' + learn.ctx + '\n' +
-      '1) Run with Bash (timeout 600000): PYTHONPATH="$HOME/.lumacut_deps" ' + py + ' "' + path.join(ENGINE_DIR, 'luma_plan.py') + '" "' + c.requestFile + '" --budget 480\n' +
+      '1) Run with Bash (timeout 600000), exactly this command (PYTHONPATH is already set): ' + py + ' "' + path.join(ENGINE_DIR, 'luma_plan.py') + '" "' + c.requestFile + '" --budget 480\n' +
       '   Repeat the same command until it prints "plan written". It uses the client\'s Proxies folder when a proxy exists, else the original.\n' +
       '2) Read luma_plan.json and the learning file. Only for flagged clips, apply an approved learning rule where it clearly fits. Keep "source":"claude" and the same "requestId"; write valid JSON.\n' +
       '3) Answer with one line: clips, flagged.';
@@ -361,11 +361,24 @@
     if (!CLAUDE_BIN) return runEngine('Claude Code is not on this Mac: the engine plans on its own');
     var logf = path.join(c.projDir, 'luma_claude.log'), fd = fs.openSync(logf, 'w'), env = engineEnv();
     claudeRun.phase = 'Claude is planning: face, mouth, eyes, transcript, light…';
-    var ch = cp.spawn(CLAUDE_BIN, ['-p', autoPrompt(), '--allowedTools', 'Bash,Read,Write,Edit,Glob,Grep', '--permission-mode', 'acceptEdits', '--add-dir', c.dir, '--add-dir', HOME_DIR],
+    // 1.12.1: Bash only for the engine's Python (no other shell commands), plus file tools for luma_plan.json
+    var py = PY || '/usr/bin/python3';
+    var ch = cp.spawn(CLAUDE_BIN, ['-p', autoPrompt(), '--allowedTools', 'Bash(' + py + ':*),Read,Write,Edit,Glob,Grep', '--permission-mode', 'acceptEdits', '--add-dir', c.dir, '--add-dir', HOME_DIR],
       { cwd: c.projDir, env: env, stdio: ['ignore', fd, fd] });
     claudeRun.child = ch;
+    // 1.12.1 watchdog: a hung Claude run no longer stalls Start. Stopped after a hard cap (10 min + 3 min a clip)
+    // or when no clip analysis has appeared for 15 min; the engine then finishes the plan.
+    var cap = (10 + 3 * claudeRun.total) * 60000, stallMs = 15 * 60000, lastN = -1, lastChange = Date.now();
+    var dog = setInterval(function () {
+      if (claudeRun.child !== ch) { clearInterval(dog); return; }
+      var n = 0; try { n = fs.readdirSync(workDir()).filter(function (f) { return /\.json$/.test(f); }).length; } catch (e) {}
+      if (n !== lastN) { lastN = n; lastChange = Date.now(); }
+      var why = Date.now() - claudeRun.started > cap ? 'took longer than ' + Math.round(cap / 60000) + ' min' : Date.now() - lastChange > stallMs ? 'no progress for 15 min' : '';
+      if (why) { clearInterval(dog); claudeRun.timedOut = why; try { ch.kill('SIGTERM'); } catch (e) {} setTimeout(function () { try { ch.kill('SIGKILL'); } catch (e) {} }, 5000); }
+    }, 30000);
     var done = function (why) {
       if (claudeRun.child !== ch) return;
+      clearInterval(dog); if (claudeRun.timedOut) { why = claudeRun.timedOut; claudeRun.timedOut = ''; }
       claudeRun.child = null; try { fs.closeSync(fd); } catch (e) {}
       loadPlan();
       if (claudePlanReady()) return planDone();

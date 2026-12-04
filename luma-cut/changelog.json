@@ -2,6 +2,22 @@
  "panel": "UAI Luma Cut",
  "entries": [
   {
+   "version": "1.12.2",
+   "date": "2026-12-04T13:00",
+   "changes": [
+    {
+     "what": "Claude Auto watchdog",
+     "before": "if Claude hung, Start waited forever and the engine never took over",
+     "now": "Claude is stopped after 10 min + 3 min a clip, or after 15 min with no clip analysed; the engine then finishes the plan"
+    },
+    {
+     "what": "Claude Auto permissions",
+     "before": "Claude could run any shell command on the Mac",
+     "now": "Claude can only run the engine's Python (plus reading and writing the plan file)"
+    }
+   ]
+  },
+  {
    "version": "1.12.1",
    "date": "2026-12-03T17:35",
    "changes": [

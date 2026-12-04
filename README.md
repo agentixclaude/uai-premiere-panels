@@ -1,9 +1,9 @@
 <p align="center"><img src=".github/assets/banner.jpg" alt="UAI Premiere panels for the edit team" width="100%"></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Luma%20Cut-1.11.0-fa914f?style=flat-square" alt="Luma Cut 1.11.0">
+  <img src="https://img.shields.io/badge/Luma%20Cut-1.12.2-fa914f?style=flat-square" alt="Luma Cut 1.12.2">
   <img src="https://img.shields.io/badge/Smart%20Export-1.11.0-fa914f?style=flat-square" alt="Smart Export 1.11.0">
-  <img src="https://img.shields.io/badge/Arena%20Hub-0.6.1-4f8cff?style=flat-square" alt="Arena Hub 0.6.1">
+  <img src="https://img.shields.io/badge/Arena%20Hub-0.7.0-4f8cff?style=flat-square" alt="Arena Hub 0.7.0">
   <img src="https://img.shields.io/badge/Premiere%20MCP-1.31.0-3a3a3f?style=flat-square" alt="Premiere MCP 1.31.0">
   <img src="https://img.shields.io/badge/Premiere%20Pro-2020%2B-1c1c1e?style=flat-square" alt="Premiere Pro 2020+">
   <img src="https://img.shields.io/badge/macOS-only-1c1c1e?style=flat-square" alt="macOS">
@@ -35,6 +35,21 @@
 | **Premiere MCP** | Lets Claude read and drive Premiere (timelines, clips, effects, exports). Team-tested version, one installer. | [`mcp/`](mcp/) |
 
 ## What's new
+**Luma Cut 1.12.2** · 2026-12-04
+- **Claude Auto watchdog** — a hung Claude run stops by itself (10 min + 3 min a clip, or 15 min with no clip analysed) and the engine finishes the plan, so Start never stalls
+- **Safer Auto** — Claude can only run the engine's Python on this Mac, plus read and write the plan file
+
+**Luma Cut 1.12.1** · 2026-12-03 17:35
+- **Phone verticals** — iPhone .MOV clips rotate +90 and come in right side up (Sony verticals unchanged)
+- **Rec.709 / HDR and A001 clips** — no S-Log LUT or house grade: neutral Lumetri, flagged for Check light & colour
+
+**Luma Cut 1.12.0** · 2026-12-03 14:00
+- **Client folder follows the open project** — no more old client showing on a new client's project (#177)
+- **Claude is the default** — Auto (Claude Code plans in the background, sequences build by themselves) or Manual (paste the prompt, press Build); Standalone is its own choice
+- **One Start** — opens the project, checks duplicates, imports every RAW clip, starts proxies and Claude together
+- **Tidy Project panel** — the RAW bin from Start is removed after Build when the sequences use the build's own clips
+- **Client names** — `177_BrianHoughton` (sequences `177_BrianHoughton_8K_HZ` …)
+
 **Smart Export 1.11.0** · 2026-12-02 11:30
 - **AC rule** — every file 4K, same orientation, under **1.9 GB** (was 2 GB; a custom cap under 2 GB is kept)
 - **Hardware encoding everywhere** — every preset is H.264 VBR 1-pass, the mode Media Encoder hardware-encodes. Fixes Normal export, whose CBR presets fell back to software encoding
@@ -83,16 +98,11 @@ Arena Hub: see its [What's new](https://github.com/agentixclaude/agentix-arena-h
 
 Quit Premiere Pro, open **Terminal**, paste a line, press Return.
 
-**Luma Cut + Smart Export**
+**Luma Cut + Smart Export + Arena Hub** (one line installs all three)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/agentixclaude/uai-premiere-panels/main/install.sh | bash
 ```
-Only one of them: add `-s lumacut` or `-s export` after `bash`.
-
-**Arena Hub**
-```bash
-curl -fsSL https://raw.githubusercontent.com/agentixclaude/agentix-arena-hub/main/install.sh | bash
-```
+Only one of them: add `-s lumacut`, `-s export` or `-s arenahub` after `bash`.
 
 **Premiere MCP (for Claude)**
 ```bash
