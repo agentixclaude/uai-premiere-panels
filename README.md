@@ -1,7 +1,7 @@
 <p align="center"><img src=".github/assets/banner.jpg" alt="UAI Premiere panels for the edit team" width="100%"></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Luma%20Cut-1.12.2-fa914f?style=flat-square" alt="Luma Cut 1.12.2">
+  <img src="https://img.shields.io/badge/Luma%20Cut-1.12.3-fa914f?style=flat-square" alt="Luma Cut 1.12.3">
   <img src="https://img.shields.io/badge/Smart%20Export-1.11.0-fa914f?style=flat-square" alt="Smart Export 1.11.0">
   <img src="https://img.shields.io/badge/Arena%20Hub-0.7.0-4f8cff?style=flat-square" alt="Arena Hub 0.7.0">
   <img src="https://img.shields.io/badge/Premiere%20MCP-1.31.0-3a3a3f?style=flat-square" alt="Premiere MCP 1.31.0">
@@ -35,7 +35,11 @@
 | **Premiere MCP** | Lets Claude read and drive Premiere (timelines, clips, effects, exports). Team-tested version, one installer. | [`mcp/`](mcp/) |
 
 ## What's new
-**Luma Cut 1.12.2** · 2026-12-04
+**Luma Cut 1.12.3** · 2026-12-04 12:30
+- **No leftover engine runs** — when the watchdog or Stop ends a Claude run, the engine it started is stopped too (only that client's), so the fallback never works on the same clips twice
+- **Clip files never half-written** — a stopped run can't leave a broken clip analysis that counts as done
+
+**Luma Cut 1.12.2** · 2026-12-04 11:55
 - **Claude Auto watchdog** — a hung Claude run stops by itself (10 min + 3 min a clip, or 15 min with no clip analysed) and the engine finishes the plan, so Start never stalls
 - **Safer Auto** — Claude can only run the engine's Python on this Mac, plus read and write the plan file
 

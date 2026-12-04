@@ -2,6 +2,22 @@
  "panel": "UAI Luma Cut",
  "entries": [
   {
+   "version": "1.12.3",
+   "date": "2026-12-04T12:30",
+   "changes": [
+    {
+     "what": "Leftover engine run",
+     "before": "when the watchdog or Stop ended a Claude run, the engine Python Claude had started could keep running and work on the same clips as the engine taking over",
+     "now": "it is stopped first (only that client's run), then the engine takes over"
+    },
+    {
+     "what": "Clip analysis files",
+     "before": "a run stopped mid-write could leave a half-written clip file that counted as done",
+     "now": "each clip file is written in full, then put in place"
+    }
+   ]
+  },
+  {
    "version": "1.12.2",
    "date": "2026-12-04T13:00",
    "changes": [

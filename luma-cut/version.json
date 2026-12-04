@@ -1,1 +1,1 @@
-{"version": "1.12.2", "notes": "Claude Auto: a hung run stops by itself and the engine finishes the plan; Claude can only run the engine's Python. Plus 1.12.1: phone verticals right side up, no S-Log LUT on Rec.709/HDR or A001 clips."}
+{"version": "1.12.3", "notes": "Claude Auto: a stopped or timed-out run no longer leaves its engine running; clip analysis files are never half-written. Includes 1.12.2 watchdog and 1.12.1 phone/Rec.709 fixes."}

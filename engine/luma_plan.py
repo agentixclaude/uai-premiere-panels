@@ -115,7 +115,9 @@ def main(request_path, budget):
                 name = os.path.splitext(c['file'])[0]
                 try: res = f.result()
                 except Exception as e: res = dict(clip=name, error=str(e)[:300])
-                json.dump(res, open(os.path.join(work, name + '.json'), 'w'), indent=1, default=str)
+                tmp = os.path.join(work, '.' + name + '.json.tmp')   # write then rename: a run stopped mid-write never leaves a half file that counts as done
+                with open(tmp, 'w') as fh: json.dump(res, fh, indent=1, default=str)
+                os.replace(tmp, os.path.join(work, name + '.json'))
                 done += 1
                 print(json.dumps(dict(clip=c['file'], done=done, total=len(req['clips']))), flush=True)
     left = len(todo)

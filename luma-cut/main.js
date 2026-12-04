@@ -382,6 +382,7 @@
       claudeRun.child = null; try { fs.closeSync(fd); } catch (e) {}
       loadPlan();
       if (claudePlanReady()) return planDone();
+      killStrayEngine();   // the engine run Claude started can outlive Claude: stop it before the engine takes over (or on Stop)
       if (claudeRun.stopped) { claudeRun.running = false; claudeRun.msg = 'Stopped'; renderMode(); renderTarget(); return; }
       log('claude auto ended without a plan: ' + why);
       runEngine('Claude ended without a plan (' + why + '): the engine finishes it');
@@ -389,6 +390,14 @@
     ch.on('exit', function (code) { done('exit ' + code); });
     ch.on('error', function (e) { done(e.message); });
     renderMode(); renderTarget();
+  }
+  // 1.12.3: stops any luma_plan.py still running for this request (left behind by a stopped or timed-out Claude run)
+  function killStrayEngine() {
+    try {
+      var re = function (x) { return String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+      var r = cp.spawnSync('/usr/bin/pkill', ['-TERM', '-f', re('luma_plan.py') + '.*' + re(state.client.requestFile)]);
+      if (r.status === 0) log('stopped a leftover engine run for ' + state.client.name);
+    } catch (e) {}
   }
   function runEngine(why) {
     var py = PY || '/usr/bin/python3';
