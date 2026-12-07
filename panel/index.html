@@ -44,10 +44,12 @@
 <main class="tab" id="tab-export">
   <section class="tight">
     <div class="pair">
-      <label class="pick"><span>Project type</span>
-        <select id="mode">
-          <option value="grade">Color grading export</option>
-          <option value="normal">Normal export</option>
+      <label class="pick"><span>Export type</span>
+        <select id="mode" title="Picked from the folder: AC#N = Agency Client · AI#/AS# = Normal + 1.2x · #NNN client folder on a Studio drive = Clone Client · else Normal">
+          <option value="auto">Auto</option>
+          <option value="normal">Normal</option>
+          <option value="clone">Clone Client</option>
+          <option value="agency">Agency Client</option>
         </select>
       </label>
       <label class="pick"><span>What to export</span>
@@ -65,15 +67,12 @@
     </div>
     <div class="outs">
       <span class="muted">Outputs</span>
-      <button class="chip accent" id="out-master" title="The export itself (always on)">✓ Master</button>
-      <button class="chip" id="out-social" title="1080 wide · 8 Mbps · fast start · loudness target. Made from the master once it has rendered and passed QC">+ Social</button>
-      <button class="chip" id="out-review" title="720p copy under the MB limit, contact sheet, cover PNG, in a Review folder next to the exports">+ Review pack</button>
-      <select id="speed" class="spd" title="Speed versions (Normal export). 1.2x = voice pitch kept, made from the master after QC, saved in a Speed folder next to the exports as <name>_1.2x.mp4">
+      <span class="chip accent" id="out-master" title="The export itself">✓ Master</span>
+      <select id="speed" class="spd" title="Normal export only. Auto = Master + 1.2x for AI#/AS# series (voice pitch kept, made after QC into a Speed folder as <name>_1.2x.mp4)">
         <option value="auto">1.2x: Auto</option>
-        <option value="normal">1.2x: Off</option>
-        <option value="fast">1.2x only</option>
-        <option value="both">Normal + 1.2x</option>
+        <option value="normal">Normal only</option>
       </select>
+      <span id="typewarn" class="chip warn" hidden></span>
     </div>
     <button id="outline" class="outline" title="Export settings: size, naming, QC, review pack">
       <span id="outlinetext" class="ol"></span><span class="muted">Edit ›</span>
@@ -96,6 +95,7 @@
       <button id="go" class="primary" disabled>Export</button>
       <button id="toqc" class="second" title="Check the exported files now">Check files</button>
     </div>
+    <label class="tg qstart"><input type="checkbox" id="autostart2">Start the Media Encoder queue right away</label>
     <div id="status" class="status"></div>
   </footer>
 </main>
@@ -127,7 +127,7 @@
 <div class="tab" id="tab-deliver" hidden>
   <section class="tight">
     <div class="row"><span id="dpass" class="chip ok">0 passed QC</span><span id="dheld" class="chip bad" hidden></span><span class="muted push">only passed files go out</span></div>
-    <div class="row tg sendrow"><span class="muted">Send</span><label><input type="checkbox" id="up-master" checked>Master</label><label><input type="checkbox" id="up-speed" checked>1.2x</label><label><input type="checkbox" id="up-social" checked>Social</label><label><input type="checkbox" id="up-review" checked>Review pack</label><label><input type="checkbox" id="up-report" checked>QC report</label></div>
+    <div class="row tg sendrow"><span class="muted">Send</span><label><input type="checkbox" id="up-master" checked>Master</label><label id="up-speed-l"><input type="checkbox" id="up-speed" checked>1.2x</label><label><input type="checkbox" id="up-report" checked>QC report</label></div>
   </section>
   <section class="cards tight">
     <details class="card2" open>
@@ -177,57 +177,42 @@
 <div class="tab" id="tab-settings" hidden>
   <div class="sethead"><button id="setback" class="ghost">‹ Back</button><b>Export settings</b><span class="muted">saved on this Mac</span></div>
   <div class="acc" id="acc">
-    <details data-sec="size" open>
-      <summary><b>Size + bitrate</b><span class="muted" id="sum-size"></span></summary>
-      <label class="pick"><span>Colour-grading rule</span>
-        <select id="rule">
-          <option value="auto">Auto: “AC” in the folder name = AC rule, else Client</option>
-          <option value="ac">AC rule: every file under the cap</option>
-          <option value="client">Client rule: 8K→4K 4.5–4.8 GB, 4K under 2 GB</option>
-        </select>
-      </label>
-      <div class="row tg" id="acvals"><span class="muted">AC cap</span><input id="capgb" type="number" min="0.2" step="0.1" value="1.9"><span class="muted">GB · max</span><input id="capmbps" type="number" min="5" step="5" value="200"><span class="muted">Mbps</span></div>
-      <div class="note" id="clientvals">Client: 8K source → 4K at 4.5–4.8 GB, max 200 Mbps (a clip under about 3 min stays at 200 Mbps and comes out smaller). 4K source → stays 4K, max 90 Mbps, under 2 GB.</div>
-      <div class="note">Normal export: match source (≤ 4K), medium bitrate VBR 1-pass, no size cap.</div>
-      <label class="tg"><input id="replace" type="checkbox">Replace a file that already exists (else it is skipped)</label>
-      <label class="tg"><input id="autostart" type="checkbox">Start the Media Encoder queue automatically</label>
+    <details data-sec="rules" open>
+      <summary><b>Export rules</b><span class="muted" id="sum-size"></span></summary>
+      <div id="rules-normal">
+        <div class="kv"><div><span>Picture</span><b>match source (≤ 4K) · medium bitrate · hardware H.264</b></div><div><span>Sound</span><b>AAC 320</b></div><div><span>1.2x</span><b>Auto for AI#/AS# series: <span id="spdrule"></span></b></div></div>
+        <div class="row tg"><span class="muted">Loudness target</span><input type="number" id="lufs" value="-14" step="0.5"><span class="muted">LUFS ± 1 (QC)</span></div>
+      </div>
+      <div id="rules-clone"><div class="kv"><div><span>8K source</span><b>→ 4K · 4.5–4.8 GB · max 200 Mbps</b></div><div><span>4K source</span><b>stays 4K · max 90 Mbps · under 2 GB</b></div><div><span>Name</span><b>the clip name · 1-frame clean edge</b></div></div></div>
+      <div id="rules-agency">
+        <div class="row tg"><span class="muted">Every file under</span><input id="capgb" type="number" min="0.2" step="0.1" value="1.9"><span class="muted">GB · max</span><input id="capmbps" type="number" min="5" step="5" value="200"><span class="muted">Mbps</span></div>
+        <div class="kv"><div><span>Size</span><b>4K, same orientation · the clip name</b></div></div>
+      </div>
+      <div class="note" id="detnote"></div>
     </details>
     <details data-sec="name">
-      <summary><b>Naming + versions</b><span class="muted" id="sum-name"></span></summary>
+      <summary><b>File names</b><span class="muted" id="sum-name"></span></summary>
       <label class="pick"><span id="tpllabel">File name template</span><input type="text" id="tpl" spellcheck="false"></label>
-      <div class="tokens" id="tokens"><button class="chip" data-t="{Project}">+ Project</button><button class="chip" data-t="{Sequence}">+ Sequence</button><button class="chip" data-t="{Clip}">+ Clip</button><button class="chip" data-t="{Ratio}">+ Ratio</button><button class="chip" data-t="{Date}">+ Date</button><button class="chip" data-t="_v{NN}">+ vNN</button><button class="chip" id="tplreset" title="Back to this project type's default">Reset</button></div>
+      <div class="tokens" id="tokens"><button class="chip" data-t="{Project}">+ Project</button><button class="chip" data-t="{Sequence}">+ Sequence</button><button class="chip" data-t="{Clip}">+ Clip</button><button class="chip" data-t="{Ratio}">+ Ratio</button><button class="chip" data-t="{Date}">+ Date</button><button class="chip" data-t="_v{NN}">+ vNN</button><button class="chip" id="tplreset" title="Back to this export type's default">Reset</button></div>
       <div class="note">Preview: <b id="tplprev"></b></div>
-      <label class="tg"><input type="checkbox" id="never">Never overwrite: a taken name gets the next free version</label>
-      <div class="note">One template per project type. Colour grading keeps the clip name (<b>{Clip}</b>). <b>v{NN}</b> = the next free version in the folder.</div>
+      <label class="pick"><span>If the file already exists</span>
+        <select id="exists"><option value="version">Make the next version (v02, v03…)</option><option value="replace">Replace it</option><option value="skip">Skip it</option></select>
+      </label>
     </details>
-    <details data-sec="qc">
-      <summary><b>Auto QC</b><span class="muted" id="sum-qc"></span></summary>
+    <details data-sec="after">
+      <summary><b>After export</b><span class="muted" id="sum-qc"></span></summary>
+      <label class="tg"><input id="autostart" type="checkbox">Start the Media Encoder queue right away</label>
       <label class="tg"><input type="checkbox" id="autoqc" checked>Check each file when Media Encoder finishes (panel open)</label>
-      <label class="tg"><input type="checkbox" id="chkFrames" checked>Black frames (fail) or a still picture (flag) at start and end</label>
-      <div class="row tg"><label><input type="checkbox" id="chkLoud" checked>Loudness target</label><input type="number" id="lufs" value="-14" step="0.5"><span class="muted">LUFS ± 1</span></div>
-      <div class="note">Loudness is checked on Normal export. Colour-grading masters keep the source level: shown as info.</div>
-      <label class="tg"><input type="checkbox" id="chkDur" checked>Duration matches the timeline</label>
-      <label class="tg"><input type="checkbox" id="chkCodec" checked>Codec, frame size, frame rate, size band</label>
+      <div class="row tg"><label><input type="checkbox" id="chkFrames" checked>Black / still frames</label><label><input type="checkbox" id="chkLoud" checked>Loudness</label><label><input type="checkbox" id="chkDur" checked>Duration</label><label><input type="checkbox" id="chkCodec" checked>Codec + size</label></div>
       <label class="tg"><input type="checkbox" id="notify" checked>Mac notification when QC is done</label>
     </details>
-    <details data-sec="pack">
-      <summary><b>Review pack</b><span class="muted" id="sum-pack"></span></summary>
-      <div class="row tg"><label><input type="checkbox" id="pack720" checked>Review copy 720p, under</label><input type="number" id="packMB" value="16" min="2" step="1"><span class="muted">MB</span></div>
-      <label class="tg"><input type="checkbox" id="packSheet" checked>Contact sheet: first, middle, last frame</label>
-      <label class="tg"><input type="checkbox" id="packCover" checked>Cover PNG from the marker named “cover” (else frame 1)</label>
-      <div class="note">Turn it on with the <b>Review pack</b> chip on Export. Saved in a “Review” folder next to the exports.</div>
-    </details>
-    <details data-sec="set">
-      <summary><b>Delivery set</b><span class="muted">Master + Social + 1.2x</span></summary>
-      <div class="kv"><div><span>Master</span><b>the export (rules above)</b></div><div><span>Social</span><b>1080 wide · 8 Mbps · fast start · loudness target</b></div><div><span>1.2x</span><b>Speed chip on Export: voice pitch kept (atempo), “Speed” folder, &lt;name&gt;_1.2x.mp4 · Auto = Normal + 1.2x for AI#/AS# series</b></div><div><span>4:5 / 16:9</span><b>later: needs a reframed sequence</b></div><div><span>Where</span><b>“Social” folder next to the exports</b></div></div>
-    </details>
     <details data-sec="guard">
-      <summary><b>Preview gamma guard</b><span class="muted" id="sum-guard"></span></summary>
-      <label class="tg"><input type="checkbox" id="guard" checked>Warn when the project's Viewer Gamma is not 1.96 (QuickTime)</label>
-      <label class="tg"><input type="checkbox" id="autoGamma" checked>Auto 1.96: set it as soon as a project opens with no unsaved edits</label>
-      <div class="note">Read from the saved project file. <b>Set 1.96</b> saves the project, closes it, changes only that setting and reopens it. It changes what you see in Premiere, never the exported file.</div>
+      <summary><b>Preview gamma</b><span class="muted" id="sum-guard"></span></summary>
+      <label class="tg"><input type="checkbox" id="guard" checked>Warn when the project's Viewer Gamma is not 1.96</label>
+      <label class="tg"><input type="checkbox" id="autoGamma" checked>Auto 1.96 when a project opens with no edits</label>
     </details>
   </div>
+  <button id="setreset" class="link mini">Reset all settings to defaults</button>
   <footer><button id="setdone" class="primary">Done</button></footer>
 </div>
 
@@ -240,12 +225,12 @@
   <details class="fold">
     <summary><b>How to use</b></summary>
     <ol class="steps">
-      <li><b>Export</b>: pick the project type and what to export, tick the outputs (Master, Social, Review pack), press Export.</li>
-      <li>Media Encoder renders. With the panel open, each file is checked on <b>QC</b> as soon as it is finished, with a Mac notification when all are done. Social and Review pack are made from the master after it passes.</li>
+      <li><b>Export</b>: the export type is picked from the folder (Normal, Clone Client, Agency Client; change it if needed). Normal exports of AI#/AS# series also get a 1.2x copy. Press Export.</li>
+      <li>Media Encoder renders. With the panel open, each file is checked on <b>QC</b> as soon as it is finished, with a Mac notification when all are done. The 1.2x copy is made from the master after it passes.</li>
       <li><b>QC</b>: click a file for details. A problem? <b>Go to problem</b> jumps to it in the timeline. Re-export only that file; it is checked again.</li>
       <li><b>Deliver</b>: only passed files go to Drive and/or Frame.io (same name = new version on top; the share links are copied). Asana and Slack are prepared for Claude; you confirm first.</li>
     </ol>
-    <div class="note"><b>Colour grading export</b>: one file per enabled V1 clip, 4K, named after the clip, 1-frame clean edge. <b>Normal export</b>: <b>Whole sequence</b> = one file per ticked sequence; <b>Clips by cuts</b> = the longest layer (background, BGM, an adjustment layer named “Clip 1”) marks each video; <b>Markers</b> = sequence markers named “Clip …” start a video that runs to the next “Clip …” or “End” marker (a marker with a duration is its own range).</div>
+    <div class="note"><b>Export type (auto)</b>: a folder or name with <b>AC#N</b> = Agency Client · <b>AI#/AS#</b> = Normal + 1.2x · a <b>#NNN</b> client folder on a Studio drive = Clone Client · anything else = Normal. <b>Clone / Agency Client</b>: one file per enabled V1 clip, 4K, named after the clip, 1-frame clean edge. <b>Normal</b>: <b>Whole sequence</b> = one file per ticked sequence; <b>Clips by cuts</b> = the longest layer (background, BGM, an adjustment layer named “Clip 1”) marks each video; <b>Markers</b> = sequence markers named “Clip …” start a video that runs to the next “Clip …” or “End” marker (a marker with a duration is its own range).</div>
   </details>
   <details class="fold">
     <summary><b>Output rules</b></summary>
@@ -255,7 +240,6 @@
       <div><span>AC client</span><b>4K · same orientation · every file under 1.9 GB · hardware H.264</b></div>
       <div><span>Client</span><b>8K→4K 4.5–4.8 GB ≤ 200 Mbps · 4K ≤ 90 Mbps, under 2 GB · hardware H.264</b></div>
       <div><span>Normal</span><b>Match source ≤ 4K · medium VBR</b></div>
-      <div><span>Social</span><b>1080 wide · 8 Mbps · −14 LUFS</b></div>
       <div><span>1.2x</span><b>Same size + fps · x264 CRF 17 · AAC 320 · pitch kept</b></div>
     </div>
     <div class="row opts"><span id="probestate" class="chip"></span></div>

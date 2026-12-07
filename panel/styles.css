@@ -164,3 +164,6 @@ details.fold .updates .upd:not(.latest) { opacity: .85; }
 .fiorow { gap: 10px; }
 .fiorow #fio-connect { margin-left: auto; }
 .fiorow button.link { font-size: 11px; }
+.qstart { margin-top: 6px; font-size: 11px; }
+#typewarn { height: 22px; font-size: 10.5px; }
+#setreset { margin: 10px 12px 0; }

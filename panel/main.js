@@ -3,8 +3,9 @@
             (8K→4K 4.5–4.8 GB ≤200 Mbps, 4K ≤90 Mbps under 2 GB), file named after the clip, 1-frame clean edge.
             Every preset is H.264 VBR 1-pass = Media Encoder hardware encoding (CBR / 2-pass fall back to software).
             Normal export = whole sequence, clips by cuts (cuts.js) or markers named "Clip …"; match source, medium VBR.
-   Outputs: Master (the export) + optional Social copy, Review pack and 1.2x speed copy (Normal export; Auto = Normal + 1.2x
-            for AI#/AS# series), all made from the master after it passes QC.
+   Type:    Export type picked from the folder/names (detectType): AC#N = Agency Client, AI#/AS# = Normal + 1.2x, #NNN client
+            folder on a Studio drive = Clone Client, else Normal; can be overridden per project (warns on mismatch).
+   Outputs: Master; Normal also a 1.2x copy (Auto for AI#/AS# series, or Normal only), made from the master after it passes QC.
    QC:      each queued file is watched; when Media Encoder has finished it, qc.js checks frames, loudness, duration,
             codec/size. Results stay with the project.
    Deliver: passed files copied into a Google Drive for desktop folder and/or uploaded to Frame.io (frameio.js: same name =
@@ -57,7 +58,12 @@
   // 1.11.0: AC cap moved from 2 GB to 1.9 GB (once; a custom cap under 2 GB is kept)
   if (!store('cap19')) { if (!(cfg.capGb < 2)) cfg.capGb = 1.9; store('cap19', '1'); saveCfg(); }
 
-  var state = { info: null, ninfo: null, mode: store('opt:mode') === 'normal' ? 'normal' : 'grade',
+  // 1.12: Social copy and Review pack chips are gone (Frames on QC still makes a contact sheet); 1.2x is Auto or Off
+  cfg.social = false; cfg.review = false; if (cfg.speedMode !== 'normal') cfg.speedMode = 'auto';
+  if (!cfg.existsNormal) cfg.existsNormal = cfg.neverNormal === false ? (cfg.replace ? 'replace' : 'skip') : 'version';
+  if (!cfg.existsGrade) cfg.existsGrade = cfg.neverGrade ? 'version' : cfg.replace ? 'replace' : 'skip';
+  saveCfg();
+  var state = { info: null, ninfo: null, mode: 'normal', etype: 'normal', pick: 'auto', detected: { type: 'normal', why: '' },
     scope: 'all', nscope: ({ cuts: 1, marks: 1 })[store('opt:nscope')] ? store('opt:nscope') : 'seq',
     outDir: '', plan: [], busy: false, off: {}, qcItems: [], qcBusy: false, tab: 'export', gammaHidden: {} };
 
@@ -93,8 +99,31 @@
   }
 
   // ---------- rules ----------
+  // ---------- export type (auto from folder / names) ----------
+  // order matters: AC#N wins (AC clients also sit in "Clone Client Group" folders), then AI#/AS# series (Normal + 1.2x),
+  // then a #NNN client folder on a Studio drive (AI #660 also has #660), else Normal
+  var AC_RE = /(^|[^A-Za-z0-9])AC\s*#?\s*\d+/i;
+  function detectType(info) {
+    var p = String(info && info.projectPath || ''), segs = p.split('/'), names = [];
+    ((info && info.sequences) || []).forEach(function (s) { names.push(s.name); (s.clips || []).forEach(function (c) { names.push(c.name); }); });
+    var acSeg = segs.filter(function (x) { return AC_RE.test(x); })[0];
+    if (acSeg) return { type: 'agency', why: '“' + acSeg.trim() + '” in the path' };
+    var acName = names.filter(function (x) { return AC_RE.test(x); })[0];
+    if (acName) return { type: 'agency', why: '“' + acName + '” in the project' };
+    var sSeg = segs.filter(isSpeedSeries)[0] || names.filter(isSpeedSeries)[0];
+    if (sSeg) return { type: 'normal', series: true, why: '“' + String(sSeg).trim() + '” = AI/AS series' };
+    var studio = /^\/Volumes\/[^/]*studio/i.test(p);
+    var cSeg = segs.filter(function (x) { return /^\s*#\s*\d{1,4}(\D|$)/.test(x) || /^\d{2,4}_[A-Za-z]/.test(x); })[0];
+    if (studio && cSeg) return { type: 'clone', why: '“' + cSeg.trim() + '” on ' + segs[2] };
+    return { type: 'normal', why: 'no client or series tag' };
+  }
+  var TYPE_LABEL = { normal: 'Normal', clone: 'Clone Client', agency: 'Agency Client' };
+  function applyType() {
+    state.etype = state.pick === 'auto' ? state.detected.type : state.pick;
+    state.mode = state.etype === 'normal' ? 'normal' : 'grade';
+  }
   function isAcPath(p) { return String(p).split('/').some(function (seg) { return /^AC\s*#?\s*\d+([^0-9]|$)/i.test(seg) || /(^|[^A-Za-z])AC\s*#\s*\d+/i.test(seg); }); }
-  function gradeRule() { return cfg.rule === 'auto' ? (state.info && isAcPath(state.info.projectPath) ? 'ac' : 'client') : cfg.rule; }
+  function gradeRule() { return state.etype === 'agency' ? 'ac' : 'client'; }
   function frameFor(w, h) {
     var longSide = Math.max(w, h);
     if (longSide <= 3840) return { w: w, h: h };
@@ -116,12 +145,14 @@
     if (cfg.speedMode !== 'auto') return cfg.speedMode;
     return isSpeedSeries(seqName) || (state.info && isSpeedSeries(state.info.projectPath)) ? 'both' : 'normal';
   }
-  function wantsFast(x) { return x && (x.speed === 'fast' || x.speed === 'both'); }
+  function wantsFast(x) { return !!x && x.normal !== false && (x.speed === 'fast' || x.speed === 'both'); }
   function fastLabel() { return (Math.round((Number(cfg.speedFactor) || 1.2) * 100) / 100) + 'x'; }
 
   // ---------- plan ----------
   function tpl() { return state.mode === 'normal' ? cfg.tplNormal : cfg.tplGrade; }
-  function never() { return state.mode === 'normal' ? cfg.neverNormal : cfg.neverGrade; }
+  function existsMode() { return state.mode === 'normal' ? cfg.existsNormal : cfg.existsGrade; }
+  function never() { return existsMode() === 'version'; }
+  function replaceOn() { return existsMode() === 'replace'; }
   function projName() { return state.info ? state.info.projectName.replace(/\.prproj$/i, '') : ''; }
   function buildPlan() {
     if (!state.info) return [];
@@ -184,11 +215,11 @@
   function fmtDur(s) { var m = Math.floor(s / 60), r = Math.round(s - m * 60); if (r === 60) { m++; r = 0; } return m + ':' + (r < 10 ? '0' : '') + r; }
   function fmtFrames(fr, fps) { var s = fr / fps, h = Math.floor(s / 3600); return (h ? h + ':' + (Math.floor(s / 60) % 60 < 10 ? '0' : '') : '') + fmtDur(h ? s - h * 3600 : s); }
   function selected() { return state.plan.filter(function (p) { return p.on !== false; }); }
-  function outputsPer() { return 1 + (cfg.social ? 1 : 0) + (cfg.review ? 1 : 0) + (selected().some(wantsFast) ? 1 : 0); }
+  function outputsPer() { return 1 + (selected().some(wantsFast) ? 1 : 0); }
 
   // ---------- render: Export ----------
   function chipFor(p) {
-    if (p.exists) return { t: cfg.replace ? 'replace' : 'exists', c: 'warn' };
+    if (p.exists) return { t: replaceOn() ? 'replace' : 'exists', c: 'warn' };
     if (p.version > 1) return { t: 'v' + (p.version < 10 ? '0' : '') + p.version, c: 'accent' };
     return { t: p.on === false ? 'off' : 'ready', c: '' };
   }
@@ -248,16 +279,17 @@
   function renderOutline() {
     var normal = state.mode === 'normal', first = selected()[0];
     var preview = first ? first.stem : N.pick(tpl(), { project: projName() || 'Project', sequence: 'Sequence', clip: normal ? 'Clip01' : 'CAM1-0001', ratio: '9x16' }, [], {}, {}).stem;
-    var rule = normal ? 'match source · medium' : (gradeRule() === 'ac' ? 'AC · under ' + cfg.capGb + ' GB' : 'Client · 8K→4K 4.5–4.8 GB · 4K <2 GB');
+    var rule = normal ? 'match source · medium' : (gradeRule() === 'ac' ? 'Agency · under ' + cfg.capGb + ' GB' : 'Clone · 8K→4K 4.5–4.8 GB · 4K <2 GB');
     var el = $('outlinetext'); el.innerHTML = '';
     el.appendChild(document.createTextNode('H.264 · ' + rule + (cfg.autoqc ? ' · Auto QC' : '') + ' · '));
     var b = document.createElement('b'); b.textContent = preview; el.appendChild(b);
-    $('out-social').className = 'chip' + (cfg.social ? ' accent' : ''); $('out-social').textContent = (cfg.social ? '✓ ' : '+ ') + 'Social';
-    $('out-review').className = 'chip' + (cfg.review ? ' accent' : ''); $('out-review').textContent = (cfg.review ? '✓ ' : '+ ') + 'Review pack';
+    $('autostart2').checked = !!cfg.autostart;
+    var tw = $('typewarn'), mism = state.info && state.pick !== 'auto' && state.pick !== state.detected.type;
+    tw.hidden = !mism; if (mism) { tw.textContent = 'folder says ' + TYPE_LABEL[state.detected.type]; tw.title = 'Auto would pick ' + TYPE_LABEL[state.detected.type] + ' (' + state.detected.why + '). Set Export type to Auto to follow the folder.'; }
     var sp = $('speed'), anyFast = selected().some(wantsFast);
     sp.hidden = !normal; sp.value = cfg.speedMode; sp.className = 'spd' + (anyFast ? ' on' : '');
-    sp.options[0].textContent = fastLabel() + ': Auto' + (normal && cfg.speedMode === 'auto' ? (anyFast ? ' ✓' : ' · off') : '');
-    sp.title = 'Auto = Normal + ' + fastLabel() + ' for AI#/AS# series, Normal for everything else. ' + fastLabel() + ' keeps the voice pitch; saved in a Speed folder next to the exports.';
+    sp.options[0].textContent = fastLabel() + ': Auto' + (normal && cfg.speedMode === 'auto' ? (anyFast ? ' ✓' : ' · not a series') : '');
+    sp.title = 'Auto = Master + ' + fastLabel() + ' for AI#/AS# series, Master only for everything else. ' + fastLabel() + ' keeps the voice pitch; saved in a Speed folder next to the exports.';
   }
   var TONE = { queued: 'ok', ok: 'ok', skipped: 'warn', failed: 'bad', '': 'busy' };
   function setRow(i, cls, text) {
@@ -268,7 +300,9 @@
   }
   function syncMode() {
     var normal = state.mode === 'normal';
-    $('mode').value = state.mode; $('scope').value = state.scope; $('nscope').value = state.nscope;
+    $('mode').value = state.pick; $('scope').value = state.scope; $('nscope').value = state.nscope;
+    $('mode').options[0].textContent = 'Auto · ' + TYPE_LABEL[state.detected.type];
+    $('mode').title = 'Auto: ' + TYPE_LABEL[state.detected.type] + (state.detected.why ? ' (' + state.detected.why + ')' : '') + '. AC#N = Agency Client · AI#/AS# = Normal + 1.2x · #NNN client folder on a Studio drive = Clone Client · else Normal';
     $('scope').hidden = normal; $('nscope').hidden = !normal;
     $('selall').hidden = !normal; $('selactive').hidden = !normal;
     showChip();
@@ -276,10 +310,10 @@
   function showChip() {
     var chip = $('acchip'); if (!state.info) { chip.hidden = true; return; }
     chip.hidden = false;
-    if (state.mode === 'normal') { chip.textContent = 'Normal'; chip.className = 'chip'; chip.title = 'Normal export: match source, medium bitrate, no size cap'; return; }
+    if (state.mode === 'normal') { chip.textContent = 'Normal' + (state.detected.series && state.etype === 'normal' ? ' · AI/AS' : ''); chip.className = 'chip'; chip.title = 'Normal export: match source, medium bitrate, no size cap'; return; }
     var r = gradeRule();
-    chip.textContent = r === 'ac' ? 'AC client' : 'Client'; chip.className = 'chip' + (r === 'ac' ? ' accent' : '');
-    chip.title = r === 'ac' ? 'AC rule: 4K, every file under ' + cfg.capGb + ' GB' : 'Client rule: 8K→4K 4.5–4.8 GB (≤200 Mbps), 4K ≤90 Mbps under 2 GB';
+    chip.textContent = r === 'ac' ? 'Agency Client' : 'Clone Client'; chip.className = 'chip' + (r === 'ac' ? ' accent' : '');
+    chip.title = r === 'ac' ? 'Agency rule: 4K, every file under ' + cfg.capGb + ' GB' : 'Clone Client rule: 8K→4K 4.5–4.8 GB (≤200 Mbps), 4K ≤90 Mbps under 2 GB';
   }
 
   // ---------- preset ----------
@@ -320,14 +354,18 @@
     if (info.error) { state.info = null; $('project').textContent = info.error; state.outDir = ''; showOutDir(); showChip(); render(); renderQC(); checkGamma(); return; }
     var changed = !state.info || state.info.projectPath !== info.projectPath;
     state.info = info;
-    if (changed) { state.off = {}; loadQC(); }
+    state.detected = detectType(info);
+    if (changed) { state.off = {}; state.pick = store('etype:' + info.projectPath) || 'auto'; }
+    var wasMode = state.mode; applyType();
+    if (changed) loadQC();
     if (state.mode === 'normal') {
       var ni = null; try { ni = JSON.parse(await evalJsx('ugNormalInfo()')); } catch (e) { ni = null; }
       state.ninfo = ni && !ni.error ? ni : null;
       if (ni && ni.error) status('status', ni.error, 'bad');
     }
     $('project').textContent = projName();
-    if (changed) { loadOutDir(); loadDeliver(); checkGamma(); autoGamma(); }
+    if (changed || wasMode !== state.mode) loadOutDir();
+    if (changed) { loadDeliver(); checkGamma(); autoGamma(); }
     showOutDir(); render(); renderQC();
   }
   async function run() {
@@ -341,7 +379,7 @@
         if (p.on === false) continue;
         k++;
         if (fs.existsSync(p.out)) {
-          if (!cfg.replace) { skipped++; setRow(i, 'skipped', 'exists'); continue; }
+          if (!replaceOn()) { skipped++; setRow(i, 'skipped', 'exists'); continue; }
           fs.unlinkSync(p.out);
         }
         status('status', 'Queuing ' + k + ' of ' + todo + ' — ' + p.stem);
@@ -421,7 +459,7 @@
       status('qstatus', 'Checking ' + it.stem + '…');
       try { it.res = await Q.check(it.file, it, qcCfg(it)); } catch (e) { it.res = { error: e.message, checks: {}, pass: false, at: Date.now() }; }
       it.state = 'checked'; ran++;
-      if (it.res.pass && (cfg.social || cfg.review || wantsFast(it))) { try { await derive(it); } catch (e) { console.error(e); } }
+      if (it.res.pass && wantsFast(it)) { try { await derive(it); } catch (e) { console.error(e); } }
       saveQC(); renderQC();
     }
     state.qcBusy = false; $('qrun').disabled = false;
@@ -433,22 +471,11 @@
   async function derive(it) {
     it.derived = it.derived || {};
     var info = it.res.info, dir = path.dirname(it.file);
-    if (cfg.social && !(it.derived.social && fs.existsSync(it.derived.social))) {
-      status('qstatus', 'Making the Social copy of ' + it.stem + '…');
-      it.derived.social = await Q.social(it.file, info, path.join(dir, 'Social'), it.stem, cfg);
-    }
     if (wantsFast(it) && !(it.derived.speed && fs.existsSync(it.derived.speed))) {
       var fac = Number(cfg.speedFactor) || 1.2;
       status('qstatus', 'Making the ' + fastLabel() + ' copy of ' + it.stem + '…');
       it.derived.speed = await Q.speed(it.file, info, path.join(dir, 'Speed'), it.stem, fac);
       it.derived.speedCheck = it.derived.speed ? await Q.speedCheck(it.file, it.derived.speed, fac, info.audio) : { ok: false, txt: 'ffmpeg could not make it' };
-    }
-    var rv = it.derived.review || {}, have = function (k) { return rv[k] && fs.existsSync(rv[k]); };
-    if (cfg.review && !((!cfg.pack720 || have('review')) && (!cfg.packSheet || have('sheet')) && (!cfg.packCover || have('cover')))) {
-      status('qstatus', 'Making the review pack of ' + it.stem + '…');
-      var coverAt = 0;
-      (it.markers || []).forEach(function (m) { if (/^cover$/i.test(String(m.n).trim())) { var t = Number(m.s) / C.TICKS - (it.seqStart || 0); if (t >= 0 && t < info.dur && !coverAt) coverAt = t; } });
-      it.derived.review = await Q.reviewPack(it.file, info, path.join(dir, 'Review'), it.stem, cfg, coverAt);
     }
   }
   function qcCounts() {
@@ -564,8 +591,6 @@
       var d = it.derived || {};
       if (cfg.upMaster && it.speed !== 'fast' && fs.existsSync(it.file)) files.push({ it: it, f: it.file, kind: 'Master' });
       if (cfg.upSpeed && d.speed && d.speedCheck && d.speedCheck.ok && fs.existsSync(d.speed)) files.push({ it: it, f: d.speed, kind: fastLabel(), sub: 'Speed' });
-      if (cfg.upSocial && d.social && fs.existsSync(d.social)) files.push({ it: it, f: d.social, kind: 'Social', sub: 'Social' });
-      if (cfg.upReview && d.review) ['review', 'sheet', 'cover'].forEach(function (k) { if (d.review[k] && fs.existsSync(d.review[k])) files.push({ it: it, f: d.review[k], kind: 'Review', sub: 'Review' }); });
     });
     return { files: files, held: held, passed: state.qcItems.filter(function (it) { return it.res && it.res.pass; }) };
   }
@@ -573,6 +598,7 @@
   var armed = 0;
   function renderDeliver() {
     var o = outgoing(), box = $('dlist');
+    $('up-speed-l').hidden = !state.qcItems.some(function (it) { return it.normal !== false && wantsFast(it); }) && state.mode !== 'normal';
     $('dpass').textContent = o.passed.length + ' passed QC';
     $('dheld').hidden = !o.held.length; $('dheld').textContent = o.held.length + ' held · needs fix';
     $('driveacct').textContent = drive ? 'Drive for desktop' : 'any folder';
@@ -897,9 +923,9 @@
   each($('tabs').children, function (b) { b.addEventListener('click', function () { showTab(b.getAttribute('data-tab')); }); });
 
   // ---------- settings panel ----------
-  var BIND = { capgb: 'capGb', capmbps: 'capMbps', rule: 'rule', replace: 'replace', autostart: 'autostart', autoqc: 'autoqc', chkFrames: 'chkFrames',
+  var BIND = { capgb: 'capGb', capmbps: 'capMbps', autostart: 'autostart', autoqc: 'autoqc', chkFrames: 'chkFrames',
     chkLoud: 'chkLoud', lufs: 'lufs', chkDur: 'chkDur', chkCodec: 'chkCodec', notify: 'notify', pack720: 'pack720', packMB: 'packMB', packSheet: 'packSheet',
-    packCover: 'packCover', guard: 'guard', autoGamma: 'autoGamma', 'up-master': 'upMaster', 'up-social': 'upSocial', 'up-review': 'upReview', 'up-report': 'upReport',
+    packCover: 'packCover', guard: 'guard', autoGamma: 'autoGamma', 'up-master': 'upMaster', 'up-report': 'upReport',
     'asana-on': 'asanaOn', 'asana-proj': 'asanaProj', 'slack-on': 'slackOn', 'slack-ch': 'slackCh', 'up-speed': 'upSpeed', 'drive-on': 'driveOn', 'fio-on': 'fioOn' };
   function readEl(el) { return el.type === 'checkbox' ? el.checked : el.type === 'number' ? (isFinite(parseFloat(el.value)) ? parseFloat(el.value) : null) : el.value; }
   function writeEl(el, v) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
@@ -916,21 +942,31 @@
     });
   });
   function fillSettings() {
-    var normal = state.mode === 'normal', r = gradeRule();
+    var normal = state.mode === 'normal', t = state.etype;
     if (document.activeElement !== $('tpl')) $('tpl').value = tpl();
-    $('never').checked = never();
-    $('tpllabel').textContent = 'File name template · ' + (normal ? 'Normal export' : 'Colour grading');
+    $('exists').value = existsMode();
+    $('tpllabel').textContent = 'File name template · ' + (normal ? 'Normal' : 'Clone + Agency Client');
     var first = selected()[0];
     $('tplprev').textContent = (first ? first.stem : N.pick(tpl(), { project: projName() || 'Project', sequence: 'Sequence', clip: normal ? 'Clip01' : 'CAM1-0001', ratio: '9x16' }, dirFiles(state.outDir), {}, { never: never() }).stem) + '.mp4';
-    $('acvals').hidden = r !== 'ac'; $('clientvals').hidden = r === 'ac';
-    $('sum-size').textContent = normal ? 'Normal: match source' : (r === 'ac' ? 'AC · ' + cfg.capGb + ' GB' : 'Client rule') + (cfg.rule === 'auto' ? ' (auto)' : '');
-    $('sum-name').textContent = tpl().length > 26 ? tpl().slice(0, 25) + '…' : tpl();
-    $('sum-qc').textContent = cfg.autoqc ? [cfg.chkFrames, cfg.chkLoud, cfg.chkDur, cfg.chkCodec].filter(Boolean).length + ' checks' : 'off';
-    $('sum-pack').textContent = cfg.review ? 'on · ' + cfg.packMB + ' MB' : 'off (chip on Export)';
+    $('rules-normal').hidden = t !== 'normal'; $('rules-clone').hidden = t !== 'clone'; $('rules-agency').hidden = t !== 'agency';
+    $('spdrule').textContent = cfg.speedMode === 'auto' ? 'on (' + fastLabel() + ', pitch kept)' : 'off (Normal only on Export)';
+    $('sum-size').textContent = TYPE_LABEL[t] + (state.pick === 'auto' ? ' (auto)' : '') + (t === 'agency' ? ' · ' + cfg.capGb + ' GB' : '');
+    $('detnote').textContent = state.info ? 'Auto picks ' + TYPE_LABEL[state.detected.type] + ': ' + state.detected.why + '. Order: AC#N → Agency · AI#/AS# → Normal + 1.2x · #NNN folder on a Studio drive → Clone · else Normal.' : '';
+    $('sum-name').textContent = (tpl().length > 22 ? tpl().slice(0, 21) + '…' : tpl()) + ' · ' + ({ version: 'new version', replace: 'replace', skip: 'skip' })[existsMode()];
+    $('sum-qc').textContent = (cfg.autostart ? 'queue starts · ' : '') + (cfg.autoqc ? [cfg.chkFrames, cfg.chkLoud, cfg.chkDur, cfg.chkCodec].filter(Boolean).length + ' QC checks' : 'QC off');
     $('sum-guard').textContent = cfg.guard ? (cfg.autoGamma ? 'auto 1.96' : 'warn only') : 'off';
   }
+  $('exists').addEventListener('change', function () { if (state.mode === 'normal') cfg.existsNormal = $('exists').value; else cfg.existsGrade = $('exists').value; saveCfg(); render(); fillSettings(); });
+  $('setreset').addEventListener('click', function () {
+    var b = $('setreset');
+    if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Press again to reset every setting'; setTimeout(function () { delete b.dataset.armed; b.textContent = 'Reset all settings to defaults'; }, 5000); return; }
+    var keep = { driveAcct: cfg.driveAcct };
+    Object.keys(DEF).forEach(function (k) { cfg[k] = DEF[k]; }); cfg.existsNormal = 'version'; cfg.existsGrade = 'skip'; cfg.driveAcct = keep.driveAcct; saveCfg();
+    Object.keys(BIND).forEach(function (id) { var el = $(id); if (el) writeEl(el, cfg[BIND[id]]); });
+    delete b.dataset.armed; b.textContent = 'Settings reset'; render(); fillSettings();
+  });
+  $('autostart2').addEventListener('change', function () { cfg.autostart = $('autostart2').checked; saveCfg(); writeEl($('autostart'), cfg.autostart); });
   $('tpl').addEventListener('input', function () { var v = $('tpl').value; if (state.mode === 'normal') cfg.tplNormal = v; else cfg.tplGrade = v; saveCfg(); render(); fillSettings(); });
-  $('never').addEventListener('change', function () { if (state.mode === 'normal') cfg.neverNormal = $('never').checked; else cfg.neverGrade = $('never').checked; saveCfg(); render(); fillSettings(); });
   each($('tokens').querySelectorAll('[data-t]'), function (b) {
     b.addEventListener('click', function () {
       var el = $('tpl'), s = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length, e = typeof el.selectionEnd === 'number' ? el.selectionEnd : s;
@@ -952,15 +988,14 @@
 
   // ---------- wiring ----------
   $('mode').addEventListener('change', function () {
-    if (state.busy) { $('mode').value = state.mode; return; }
-    state.mode = $('mode').value; store('opt:mode', state.mode); status('status', '');
+    if (state.busy) { $('mode').value = state.pick; return; }
+    state.pick = $('mode').value; if (state.info) store('etype:' + state.info.projectPath, state.pick === 'auto' ? null : state.pick);
+    applyType(); status('status', '');
     if (state.info) { loadOutDir(); showOutDir(); }
     refresh();
   });
   $('scope').addEventListener('change', function () { if (state.busy) { $('scope').value = state.scope; return; } state.scope = $('scope').value; refresh(); });
   $('nscope').addEventListener('change', function () { if (state.busy) { $('nscope').value = state.nscope; return; } state.nscope = $('nscope').value; store('opt:nscope', state.nscope); refresh(); });
-  $('out-social').addEventListener('click', function () { cfg.social = !cfg.social; saveCfg(); render(); });
-  $('out-review').addEventListener('click', function () { cfg.review = !cfg.review; saveCfg(); render(); });
   $('speed').addEventListener('change', function () { if (state.busy) { $('speed').value = cfg.speedMode; return; } cfg.speedMode = $('speed').value; saveCfg(); render(); });
   $('selall').addEventListener('click', function () { if (state.busy) return; var allOn = state.plan.every(function (p) { return p.on; }); state.plan.forEach(function (p) { state.off[p.key] = allOn; }); render(); });
   $('selactive').addEventListener('click', function () { if (state.busy || !state.info) return; state.plan.forEach(function (p) { state.off[p.key] = p.seqId !== state.info.activeId; }); render(); });

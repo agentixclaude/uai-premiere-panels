@@ -3,27 +3,37 @@
  "entries": [
   {
    "version": "1.12.0",
-   "date": "2026-12-07T12:00",
+   "date": "2026-12-07T12:45",
    "changes": [
     {
-     "what": "Speed (1.2x)",
-     "before": "1.2x copies made outside the panel (online cutter or by hand)",
-     "now": "Export › Speed: Normal only, 1.2x only, Normal + 1.2x, or Auto (Normal + 1.2x for AI#/AS# series). Made from the master after QC into a Speed folder as <name>_1.2x.mp4, voice pitch kept"
+     "what": "Export type",
+     "before": "Project type (Colour grading / Normal) + a separate AC / Client rule in Settings",
+     "now": "One dropdown, picked from the folder: AC#N = Agency Client, AI#/AS# = Normal + 1.2x, a #NNN client folder on a Studio drive = Clone Client, else Normal. Change it per project; a warning shows when it differs from the folder"
     },
     {
-     "what": "1.2x check",
-     "before": "—",
-     "now": "Each 1.2x copy is checked: length 1.2x shorter, sound in sync, level within 1 dB, no stereo/phase problem. Shown on QC and in the QC report"
+     "what": "Outputs",
+     "before": "Master + Social chip + Review pack chip",
+     "now": "Master only for every type. Normal adds a 1.2x choice: Auto (Master + 1.2x for AI#/AS# series) or Normal only. Clone and Agency Client never get 1.2x. Frames on QC still makes a contact sheet"
+    },
+    {
+     "what": "1.2x copy",
+     "before": "1.2x copies made outside the panel",
+     "now": "Made from the master after QC into a Speed folder as <name>_1.2x.mp4, voice pitch kept, checked (length, sync, level, stereo)"
+    },
+    {
+     "what": "Settings",
+     "before": "6 sections (Size + bitrate, Naming, Auto QC, Review pack, Delivery set, Gamma); Replace + Never overwrite as two switches",
+     "now": "4 sections: Export rules (only the current type), File names (If the file exists: new version / replace / skip), After export (start queue, QC, notification), Preview gamma. Reset all settings. Start queue also next to Export"
     },
     {
      "what": "Frame.io",
      "before": "Deliver went to Google Drive only",
-     "now": "Deliver › Frame.io: upload to a chosen project and folder. A video with the same name goes on top as the next version (comments stay, the link stays the same). Share links are copied, shown per file, and added to the Asana hand-off"
+     "now": "Deliver › Frame.io: upload to a chosen project and folder. Same name = next version on top (comments and link kept). Share links copied, shown per file and added to the Asana hand-off"
     },
     {
      "what": "Deliver",
-     "before": "Drive copy always on; Master / Social / Review ticks inside the Drive card",
-     "now": "One Send row (Master, 1.2x, Social, Review pack, QC report) for Drive and Frame.io; Drive can be switched off"
+     "before": "Send: Master, Social, Review pack, QC report; Drive always on",
+     "now": "Send: Master, 1.2x, QC report; Drive can be switched off"
     }
    ]
   },

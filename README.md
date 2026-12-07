@@ -35,9 +35,11 @@
 | **Premiere MCP** | Lets Claude read and drive Premiere (timelines, clips, effects, exports). Team-tested version, one installer. | [`mcp/`](mcp/) |
 
 ## What's new
-**Smart Export 1.12.0** · 2026-12-07 12:00
-- **Speed: Normal / 1.2x / Both** before export — Auto makes Normal + 1.2x for AI#/AS# series. The 1.2x copy keeps the voice pitch, lands in a `Speed` folder as `<name>_1.2x.mp4` and is checked (length, sync, level, stereo)
-- **Frame.io in Deliver** — upload passed videos to a project folder; a video with the same name goes on top as the next version (same link, comments kept); share links are copied and go into the Asana hand-off. One-time setup: [Frame.io setup](docs/frameio-setup.md)
+**Smart Export 1.12.0** · 2026-12-07 12:45
+- **Export type picked from the folder** — AC#N = Agency Client, AI#/AS# = Normal + 1.2x, a #NNN client folder on a Studio drive = Clone Client, else Normal (change it per project; a warning shows when it differs)
+- **Master + 1.2x** — Social and Review pack chips are gone. Normal exports of AI#/AS# series also get `Speed/<name>_1.2x.mp4` (voice pitch kept, checked). Clients never get 1.2x
+- **Simpler Settings** — 4 sections, only the current type's rules; one *If the file exists* choice; Reset all
+- **Frame.io in Deliver** — same name = next version on top (link and comments kept); share links copied and added to the Asana hand-off. One-time setup: [Frame.io setup](docs/frameio-setup.md)
 
 **Luma Cut 1.12.3** · 2026-12-04 12:30
 - **No leftover engine runs** — when the watchdog or Stop ends a Claude run, the engine it started is stopped too (only that client's), so the fallback never works on the same clips twice
@@ -148,10 +150,9 @@ Needs a Mac, Premiere Pro 2020 or newer, Adobe Media Encoder (for Smart Export).
 
 **Every clip out as its own file, checked before it leaves.**
 
-- **Colour grading export:** one 4K H.264 file per enabled V1 clip, named after the clip, into the client's **Final Output**. AC folders: every file under 1.9 GB. Client folders: 8K → 4K at 4.5–4.8 GB, 4K under 2 GB.
+- **Export type** is picked from the folder: **Agency Client** (AC#N, every file under 1.9 GB), **Clone Client** (#NNN on a Studio drive, 8K → 4K at 4.5–4.8 GB, 4K under 2 GB) — one 4K file per enabled V1 clip, named after the clip, into **Final Output** — or **Normal**.
 - **Normal export:** whole sequence, clips by cuts or markers named “Clip …”; match source, medium bitrate, versioned names.
-- **QC** checks every file as soon as Media Encoder finishes; **Social** and **Review pack** copies are made from the passed master.
-- **Speed:** Normal, 1.2x or both (Auto = both for AI#/AS# series); 1.2x keeps the voice pitch and is checked.
+- **QC** checks every file as soon as Media Encoder finishes. **1.2x** (Normal, AI#/AS# series): a pitch-kept copy made from the passed master.
 - **Deliver** sends only passed files to Google Drive and/or **Frame.io** (same name = new version on top, share links copied) and prepares the Asana QC 1 / Slack hand-off for Claude.
 
 [Full Smart Export guide →](docs/smart-export.md)
