@@ -12,6 +12,13 @@
 
 Existing files are skipped unless *Replace existing files* is ticked.
 
+## 1.12.0 — 1.2x speed, Frame.io
+**Speed.** Export › *Speed* (Normal export only): **Normal only**, **1.2x only**, **Normal + 1.2x**, or **Auto** = Normal + 1.2x when the sequence name or project path has an `AI#…` / `AS#…` series number (also `AI083`), Normal otherwise. The master always renders; after it passes QC the panel makes `Speed/<name>_1.2x.mp4` next to it: `setpts=PTS/1.2,fps=<source fps>` for picture, `atempo=1.2` for sound (pitch and tone kept; never Rubber Band, which split L/R and sounded echoey on 28 Nov), x264 CRF 17, AAC 320, fast start, same size and frame rate. Each copy is checked like the uai-speedup skill: length ratio 1.2 (±0.3 %), audio vs video ≤ 0.15 s, overall level ±1 dB, stereo side level ≤ +2 dB. Listen to one before sending. With *1.2x only* the master stays local and only the 1.2x goes out.
+
+**Frame.io.** Deliver › *Frame.io* (V4 API). Connect once per Mac ([setup](frameio-setup.md)), pick the project and folder (project root, a subfolder, or *New folder: <Premiere project name>*; remembered per Premiere project). Hand off uploads each passed video (Master, 1.2x, Social; not the review pack) in parallel parts. If the folder already holds a file or version stack with the same name, the upload goes on top as the next version (version stack; comments stay). Each asset gets a public share link (comments + download on); a replaced video keeps its link (the link is moved to the version stack). Links show per file with Copy, all links go to the clipboard, and into the Asana prompt. Frame.io allows 10 share / version-stack calls a minute: the panel waits when asked.
+
+**Deliver.** One *Send* row (Master, 1.2x, Social, Review pack, QC report) serves Drive and Frame.io; *Copy into the Drive folder* can be switched off.
+
 ## 1.11.0 — 1.9 GB, hardware encoding, Auto 1.96
 **AC rule.** Every file under 1.9 GB (was 2 GB). Saved settings at 2 GB move to 1.9 once; a custom cap already under 2 GB is kept. Client rule unchanged (8K → 4K 4.5–4.8 GB ≤ 200 Mbps; 4K ≤ 90 Mbps under 2 GB).
 

@@ -1,1 +1,1 @@
-{"version": "1.11.0", "notes": "AC cap 1.9 GB, hardware encoding on every preset (Normal export fixed), QC flags software encoding, Auto 1.96 gamma on project open"}
+{"version": "1.12.0", "notes": "Speed: Normal / 1.2x / Both before export (Auto = both for AI#/AS# series, voice pitch kept). Deliver: Frame.io upload, same name = new version on top, share links copied."}

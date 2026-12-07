@@ -68,6 +68,12 @@
       <button class="chip accent" id="out-master" title="The export itself (always on)">✓ Master</button>
       <button class="chip" id="out-social" title="1080 wide · 8 Mbps · fast start · loudness target. Made from the master once it has rendered and passed QC">+ Social</button>
       <button class="chip" id="out-review" title="720p copy under the MB limit, contact sheet, cover PNG, in a Review folder next to the exports">+ Review pack</button>
+      <select id="speed" class="spd" title="Speed versions (Normal export). 1.2x = voice pitch kept, made from the master after QC, saved in a Speed folder next to the exports as <name>_1.2x.mp4">
+        <option value="auto">1.2x: Auto</option>
+        <option value="normal">1.2x: Off</option>
+        <option value="fast">1.2x only</option>
+        <option value="both">Normal + 1.2x</option>
+      </select>
     </div>
     <button id="outline" class="outline" title="Export settings: size, naming, QC, review pack">
       <span id="outlinetext" class="ol"></span><span class="muted">Edit ›</span>
@@ -121,23 +127,38 @@
 <div class="tab" id="tab-deliver" hidden>
   <section class="tight">
     <div class="row"><span id="dpass" class="chip ok">0 passed QC</span><span id="dheld" class="chip bad" hidden></span><span class="muted push">only passed files go out</span></div>
+    <div class="row tg sendrow"><span class="muted">Send</span><label><input type="checkbox" id="up-master" checked>Master</label><label><input type="checkbox" id="up-speed" checked>1.2x</label><label><input type="checkbox" id="up-social" checked>Social</label><label><input type="checkbox" id="up-review" checked>Review pack</label><label><input type="checkbox" id="up-report" checked>QC report</label></div>
   </section>
   <section class="cards tight">
     <details class="card2" open>
       <summary><span class="num">1</span><b>Upload to Drive</b><span class="muted" id="driveacct">Google Drive</span></summary>
+      <label class="tg"><input type="checkbox" id="drive-on" checked>Copy into the Drive folder</label>
       <label class="pick"><span>Drive account (Drive for desktop on this Mac)</span><select id="driveacctsel"></select></label>
       <div class="dir"><div id="drivedir" class="path"></div><button id="drivebrowse">Change…</button></div>
-      <div class="row"><label><input type="checkbox" id="up-master" checked>Master</label><label><input type="checkbox" id="up-social" checked>Social</label><label><input type="checkbox" id="up-review" checked>Review pack</label><label><input type="checkbox" id="up-report" checked>QC report</label></div>
       <div class="note" id="drivenote"></div>
     </details>
+    <details class="card2" id="fiocard">
+      <summary><span class="num">2</span><b>Frame.io</b><span class="muted" id="fiosum">off</span></summary>
+      <label class="tg"><input type="checkbox" id="fio-on">Upload to Frame.io + copy the share links</label>
+      <div id="fiosetup">
+        <div class="kv2"><span>Client ID</span><input type="text" id="fio-id" spellcheck="false" autocomplete="off"><span>Secret</span><input type="password" id="fio-secret" autocomplete="off"></div>
+        <div class="note">Once per Mac. Adobe Developer Console project with the <b>Frame.io API</b>, credential <b>OAuth Web App</b>, redirect URI <b id="fioredir"></b>. Kept on this Mac only.</div>
+      </div>
+      <div class="row fiorow"><span id="fiouser" class="muted"></span><button id="fio-out" class="link" hidden>Disconnect</button><button id="fio-keys" class="link" hidden>Keys</button><button id="fio-connect">Connect</button></div>
+      <div id="fiodest" hidden>
+        <label class="pick"><span>Project</span><select id="fio-proj"></select></label>
+        <label class="pick"><span>Folder</span><select id="fio-folder"></select></label>
+      </div>
+      <div class="note" id="fionote"></div>
+    </details>
     <details class="card2">
-      <summary><span class="num">2</span><b>Asana QC task</b><span class="muted" id="asanasum">off</span></summary>
+      <summary><span class="num">3</span><b>Asana QC task</b><span class="muted" id="asanasum">off</span></summary>
       <label class="tg"><input type="checkbox" id="asana-on">Move the task to QC 1 and comment the Drive link + QC report</label>
       <div class="kv2"><span>Project</span><input type="text" id="asana-proj" value="Creative Requests"><span>Task</span><input type="text" id="asana-task" placeholder="defaults to the project name"></div>
       <div class="chain"><span class="chip">Produce</span>›<span class="chip accent">QC 1 · Hitesh</span>›<span class="chip">Khusi</span>›<span class="chip">Johnson</span>›<span class="chip">ANIK</span></div>
     </details>
     <details class="card2">
-      <summary><span class="num">3</span><b>Slack note</b><span class="muted" id="slacksum">off</span></summary>
+      <summary><span class="num">4</span><b>Slack note</b><span class="muted" id="slacksum">off</span></summary>
       <label class="tg"><input type="checkbox" id="slack-on">Draft a note (you approve the text before it is posted)</label>
       <div class="kv2"><span>Channel</span><input type="text" id="slack-ch" placeholder="#channel (not chosen yet)"></div>
     </details>
@@ -197,8 +218,8 @@
       <div class="note">Turn it on with the <b>Review pack</b> chip on Export. Saved in a “Review” folder next to the exports.</div>
     </details>
     <details data-sec="set">
-      <summary><b>Delivery set</b><span class="muted">Master + Social</span></summary>
-      <div class="kv"><div><span>Master</span><b>the export (rules above)</b></div><div><span>Social</span><b>1080 wide · 8 Mbps · fast start · loudness target</b></div><div><span>4:5 / 16:9</span><b>later: needs a reframed sequence</b></div><div><span>Where</span><b>“Social” folder next to the exports</b></div></div>
+      <summary><b>Delivery set</b><span class="muted">Master + Social + 1.2x</span></summary>
+      <div class="kv"><div><span>Master</span><b>the export (rules above)</b></div><div><span>Social</span><b>1080 wide · 8 Mbps · fast start · loudness target</b></div><div><span>1.2x</span><b>Speed chip on Export: voice pitch kept (atempo), “Speed” folder, &lt;name&gt;_1.2x.mp4 · Auto = Normal + 1.2x for AI#/AS# series</b></div><div><span>4:5 / 16:9</span><b>later: needs a reframed sequence</b></div><div><span>Where</span><b>“Social” folder next to the exports</b></div></div>
     </details>
     <details data-sec="guard">
       <summary><b>Preview gamma guard</b><span class="muted" id="sum-guard"></span></summary>
@@ -222,7 +243,7 @@
       <li><b>Export</b>: pick the project type and what to export, tick the outputs (Master, Social, Review pack), press Export.</li>
       <li>Media Encoder renders. With the panel open, each file is checked on <b>QC</b> as soon as it is finished, with a Mac notification when all are done. Social and Review pack are made from the master after it passes.</li>
       <li><b>QC</b>: click a file for details. A problem? <b>Go to problem</b> jumps to it in the timeline. Re-export only that file; it is checked again.</li>
-      <li><b>Deliver</b>: only passed files go to Drive. Asana and Slack are prepared for Claude; you confirm first.</li>
+      <li><b>Deliver</b>: only passed files go to Drive and/or Frame.io (same name = new version on top; the share links are copied). Asana and Slack are prepared for Claude; you confirm first.</li>
     </ol>
     <div class="note"><b>Colour grading export</b>: one file per enabled V1 clip, 4K, named after the clip, 1-frame clean edge. <b>Normal export</b>: <b>Whole sequence</b> = one file per ticked sequence; <b>Clips by cuts</b> = the longest layer (background, BGM, an adjustment layer named “Clip 1”) marks each video; <b>Markers</b> = sequence markers named “Clip …” start a video that runs to the next “Clip …” or “End” marker (a marker with a duration is its own range).</div>
   </details>
@@ -235,6 +256,7 @@
       <div><span>Client</span><b>8K→4K 4.5–4.8 GB ≤ 200 Mbps · 4K ≤ 90 Mbps, under 2 GB · hardware H.264</b></div>
       <div><span>Normal</span><b>Match source ≤ 4K · medium VBR</b></div>
       <div><span>Social</span><b>1080 wide · 8 Mbps · −14 LUFS</b></div>
+      <div><span>1.2x</span><b>Same size + fps · x264 CRF 17 · AAC 320 · pitch kept</b></div>
     </div>
     <div class="row opts"><span id="probestate" class="chip"></span></div>
   </details>
@@ -242,6 +264,7 @@
 <script src="cuts.js"></script>
 <script src="naming.js"></script>
 <script src="qc.js"></script>
+<script src="frameio.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

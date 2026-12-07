@@ -1,7 +1,9 @@
-/* UAI Smart Export — Auto QC, Review pack, Social copy (1.11.0). Uses ffmpeg/ffprobe from Homebrew.
+/* UAI Smart Export — Auto QC, Review pack, Social copy, Speed copy (1.12.0). Uses ffmpeg/ffprobe from Homebrew.
    QC per file: start/end frames (black or frozen), loudness (EBU R128 integrated), duration vs timeline,
    codec / frame size / frame rate / size band / hardware encoding (read from the Media Encoder log). Review pack: 720p copy under N MB, contact sheet (first/middle/last),
-   cover PNG. Social: 1080 wide, 8 Mbps, fast start, loudness normalised to the target. */
+   cover PNG. Social: 1080 wide, 8 Mbps, fast start, loudness normalised to the target.
+   Speed (1.12): 1.2x copy, setpts + fps (source rate) for picture, atempo for sound (pitch kept), x264 CRF 17, AAC 320,
+   checked as in the uai-speedup skill: length ratio, A/V sync, level ±1 dB, stereo side +2 dB max. */
 (function (root) {
   var nodeReq = (typeof cep_node !== 'undefined' && cep_node.require) ? cep_node.require : (typeof require !== 'undefined' ? require : null);
   var fs = nodeReq('fs'), path = nodeReq('path'), cp = nodeReq('child_process');
@@ -202,11 +204,62 @@
     return !r.code && fs.existsSync(f) ? f : null;
   }
 
+  // ---------- Speed copy (1.2x, voice pitch kept) ----------
+  // atempo processes both channels together: Rubber Band (L/R separately) gave an echoey, one-sided voice on 28 Nov 2026.
+  function atempoChain(f) { var parts = []; while (f > 2) { parts.push('atempo=2.0'); f /= 2; } while (f < 0.5) { parts.push('atempo=0.5'); f /= 0.5; } parts.push('atempo=' + (Math.round(f * 10000) / 10000)); return parts.join(','); }
+  // keep the source frame rate exactly (setpts alone lets the encoder pad a frame or two at the end)
+  function fpsExpr(fps) {
+    fps = Number(fps) || 30;
+    var ntsc = [[23.976, '24000/1001'], [29.97, '30000/1001'], [47.952, '48000/1001'], [59.94, '60000/1001'], [119.88, '120000/1001']];
+    for (var i = 0; i < ntsc.length; i++) if (Math.abs(fps - ntsc[i][0]) < 0.01) return ntsc[i][1];
+    return String(Math.round(fps * 1000) / 1000);
+  }
+  function speedName(stem, factor) { return stem + '_' + (Math.round(factor * 100) / 100) + 'x.mp4'; }
+  async function speed(file, info, dir, stem, factor) {
+    factor = Number(factor) || 1.2;
+    fs.mkdirSync(dir, { recursive: true });
+    var f = path.join(dir, speedName(stem, factor));
+    var args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', file];
+    var vf = 'setpts=PTS/' + factor + ',fps=' + fpsExpr(info.fps);
+    if (info.audio) args = args.concat(['-filter_complex', '[0:v]' + vf + '[v];[0:a]' + atempoChain(factor) + '[a]', '-map', '[v]', '-map', '[a]']);
+    else args = args.concat(['-vf', vf, '-an']);
+    args = args.concat(['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p']);
+    if (info.audio) args = args.concat(['-c:a', 'aac', '-b:a', '320k']);
+    args = args.concat(['-movflags', '+faststart', f]);
+    var r = await run(FFMPEG, args, 3600000);
+    return !r.code && fs.existsSync(f) ? f : null;
+  }
+  async function streamDurs(file) {
+    var r = await run(FFPROBE, ['-v', 'error', '-show_entries', 'stream=codec_type,duration:format=duration', '-of', 'json', file], 60000), o = { v: 0, a: 0, f: 0 };
+    try { var j = JSON.parse(r.out); (j.streams || []).forEach(function (s) { if (s.codec_type === 'video' && !o.v) o.v = parseFloat(s.duration) || 0; if (s.codec_type === 'audio' && !o.a) o.a = parseFloat(s.duration) || 0; }); o.f = parseFloat((j.format || {}).duration) || 0; } catch (e) {}
+    return o;
+  }
+  async function rms(file, side) {
+    var af = (side ? 'pan=mono|c0=0.5*c0-0.5*c1,' : '') + 'astats=measure_perchannel=none';
+    var r = await run(FFMPEG, ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', af, '-f', 'null', '-'], 600000);
+    var m = String(r.err).match(/RMS level dB:\s*(-?[\d.]+|-inf)/);
+    return m ? (m[1] === '-inf' ? -200 : parseFloat(m[1])) : null;
+  }
+  // checks from the uai-speedup skill: length ratio, A/V in sync, overall level, stereo side level (phase/channel problems)
+  async function speedCheck(src, out, factor, hasAudio) {
+    var a = await streamDurs(src), b = await streamDurs(out), probs = [], ratio = (b.v || b.f) ? (a.v || a.f) / (b.v || b.f) : 0;
+    if (!(Math.abs(ratio - factor) <= factor * 0.003)) probs.push('length ratio ' + ratio.toFixed(3) + ', expected ' + factor);
+    if (hasAudio) {
+      if (b.v && b.a && Math.abs(b.v - b.a) > 0.15) probs.push('audio and video differ by ' + Math.abs(b.v - b.a).toFixed(2) + ' s');
+      var r0 = await rms(src), r1 = await rms(out);
+      if (r0 !== null && r1 !== null && Math.abs(r0 - r1) > 1) probs.push('level ' + (r1 - r0 > 0 ? '+' : '') + (r1 - r0).toFixed(1) + ' dB');
+      var s0 = await rms(src, true), s1 = await rms(out, true);
+      if (s0 !== null && s1 !== null && s0 > -150 && s1 - s0 > 2) probs.push('stereo side +' + (s1 - s0).toFixed(1) + ' dB (channel/phase problem)');
+    }
+    return { ok: !probs.length, txt: (a.f ? fmt(a.f) + ' → ' + fmt(b.f) : '') + (probs.length ? ' · ' + probs.join(', ') : ' · checks passed'), dur: b.f };
+  }
+  function fmt(s) { var m = Math.floor(s / 60), r = Math.round(s - m * 60); if (r === 60) { m++; r = 0; } return m + ':' + (r < 10 ? '0' : '') + r; }
+
   function notify(title, text) {
     cp.execFile('/usr/bin/osascript', ['-e', 'display notification ' + JSON.stringify(String(text)) + ' with title ' + JSON.stringify(String(title))], function () {});
   }
 
-  var api = { encodingMode: encodingMode, FFPROBE: FFPROBE, FFMPEG: FFMPEG, probe: probe, check: check, edges: edges, loudness: loudness, reviewPack: reviewPack, social: social, frameAt: frameAt, notify: notify };
+  var api = { encodingMode: encodingMode, FFPROBE: FFPROBE, FFMPEG: FFMPEG, probe: probe, check: check, edges: edges, loudness: loudness, reviewPack: reviewPack, social: social, speed: speed, fpsExpr: fpsExpr, speedCheck: speedCheck, speedName: speedName, atempoChain: atempoChain, frameAt: frameAt, notify: notify };
   // CEP mixed context also defines `module`: always publish on the window too
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.UAIQC = api; else if (root) root.UAIQC = api;

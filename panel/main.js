@@ -1,12 +1,14 @@
-/* UAI Smart Export — panel logic (1.11.0)
+/* UAI Smart Export — panel logic (1.12.0)
    Export:  Colour grading export = one Media Encoder job per enabled V1 clip, 4K, AC rule (under the cap) or Client rule
             (8K→4K 4.5–4.8 GB ≤200 Mbps, 4K ≤90 Mbps under 2 GB), file named after the clip, 1-frame clean edge.
             Every preset is H.264 VBR 1-pass = Media Encoder hardware encoding (CBR / 2-pass fall back to software).
             Normal export = whole sequence, clips by cuts (cuts.js) or markers named "Clip …"; match source, medium VBR.
-   Outputs: Master (the export) + optional Social copy and Review pack, both made from the master after it passes QC.
+   Outputs: Master (the export) + optional Social copy, Review pack and 1.2x speed copy (Normal export; Auto = Normal + 1.2x
+            for AI#/AS# series), all made from the master after it passes QC.
    QC:      each queued file is watched; when Media Encoder has finished it, qc.js checks frames, loudness, duration,
             codec/size. Results stay with the project.
-   Deliver: passed files copied into a Google Drive for desktop folder, QC report, Asana/Slack prompt for Claude.
+   Deliver: passed files copied into a Google Drive for desktop folder and/or uploaded to Frame.io (frameio.js: same name =
+            new version on top, share links copied), QC report, Asana/Slack prompt for Claude.
    Guard:   warns when the saved project's Viewer Gamma is not 1.96 and can set it (save, close, rewrite, reopen);
             with Auto 1.96 on, a project that opens unedited with another gamma is set to 1.96 straight away. */
 (function () {
@@ -21,7 +23,7 @@
   var ZIP_URL = 'https://codeload.github.com/' + REPO + '/zip/refs/heads/main';
   var https = nodeReq('https');
   var AUDIO_MBPS = 0.32, SAFETY = 0.95, BPP = 0.16;
-  var N = window.UAINaming, Q = window.UAIQC, C = window.UAICuts;
+  var N = window.UAINaming, Q = window.UAIQC, C = window.UAICuts, F = window.UAIFrameio;
   window.addEventListener('error', function (e) {     // show script errors in the panel instead of failing silently
     var el = document.getElementById('status'); if (el) { el.textContent = 'Panel error: ' + e.message + ' (' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ')'; el.className = 'status tone-bad'; }
   });
@@ -37,7 +39,8 @@
     tplGrade: '{Clip}', tplNormal: '{Project}_{Sequence}_{Clip}_{Ratio}_v{NN}', neverGrade: false, neverNormal: true,
     autoqc: true, chkFrames: true, chkLoud: true, lufs: -14, chkDur: true, chkCodec: true, notify: true,
     pack720: true, packMB: 16, packSheet: true, packCover: true, guard: true, autoGamma: true, social: false, review: false,
-    upMaster: true, upSocial: true, upReview: true, upReport: true, asanaOn: false, asanaProj: 'Creative Requests', slackOn: false, slackCh: '', driveAcct: '' };
+    upMaster: true, upSocial: true, upReview: true, upReport: true, asanaOn: false, asanaProj: 'Creative Requests', slackOn: false, slackCh: '', driveAcct: '',
+    speedMode: 'auto', speedFactor: 1.2, upSpeed: true, driveOn: true, fioOn: false };
   var cfg = {};
   (function loadCfg() {
     var saved = {}; try { saved = JSON.parse(store('cfg110') || '{}') || {}; } catch (e) {}
@@ -105,6 +108,17 @@
     return { mbps: Math.max(1, Math.min(90, Math.floor(2 * SAFETY * 8000 / dur - AUDIO_MBPS))), band: { maxGb: 2 }, rule: '4K' };
   }
 
+  // ---------- speed (1.2x) ----------
+  // AI#083 / AS#12 / AI083 style series in the sequence name or the project path
+  function isSpeedSeries(s) { return /(^|[^A-Za-z0-9])A[IS]\s*#\s*\d+/i.test(String(s)) || /(^|[^A-Za-z0-9])A[IS]\d{2,4}(?!\d)/i.test(String(s)); }
+  function speedOf(seqName) {
+    if (state.mode !== 'normal') return 'normal';
+    if (cfg.speedMode !== 'auto') return cfg.speedMode;
+    return isSpeedSeries(seqName) || (state.info && isSpeedSeries(state.info.projectPath)) ? 'both' : 'normal';
+  }
+  function wantsFast(x) { return x && (x.speed === 'fast' || x.speed === 'both'); }
+  function fastLabel() { return (Math.round((Number(cfg.speedFactor) || 1.2) * 100) / 100) + 'x'; }
+
   // ---------- plan ----------
   function tpl() { return state.mode === 'normal' ? cfg.tplNormal : cfg.tplGrade; }
   function never() { return state.mode === 'normal' ? cfg.neverNormal : cfg.neverGrade; }
@@ -130,7 +144,7 @@
           var r = gradeRate(s.w, s.h, dur), edge = dur > 10 / fps ? 1 / fps : 0;
           finish({ key: s.id + '|' + c.start, on: true, seqId: s.id, seqName: s.name, start: c.start, end: c.end, dur: dur,
             expectDur: dur - 2 * edge, seqStart: c.start + edge, fps: fps, srcIn: c.inPoint, srcOut: c.outPoint, mbps: r.mbps, band: r.band, rule: r.rule,
-            w: f.w, h: f.h, gb: (r.mbps + AUDIO_MBPS) * dur / 8000, markers: s.markers || [], sub: r.rule + ' · ' + r.mbps + ' Mbps' },
+            w: f.w, h: f.h, gb: (r.mbps + AUDIO_MBPS) * dur / 8000, markers: s.markers || [], speed: 'normal', sub: r.rule + ' · ' + r.mbps + ' Mbps' },
             nameFor(s.name, c.name, f.w, f.h));
         });
       });
@@ -147,7 +161,7 @@
         finish({ normal: true, key: key, on: !(key in state.off ? state.off[key] : nested), nested: nested, sub: sub,
           seqId: s.id, seqName: s.name, inF: inF, outF: outF, dur: dur, expectDur: dur, seqStart: inF < 0 ? 0 : inF / fps,
           fpsTicks: tb, fps: fps, mbps: mbps, maxMbps: Math.round(mbps * 1.3), w: f.w, h: f.h, gb: (mbps + AUDIO_MBPS) * dur / 8000,
-          band: null, markers: s.markers || [] }, nameFor(s.name, clipName, f.w, f.h));
+          band: null, markers: s.markers || [], speed: speedOf(s.name) }, nameFor(s.name, clipName, f.w, f.h));
       };
       if (state.nscope === 'seq') {
         var endT = Number(s.end);
@@ -170,7 +184,7 @@
   function fmtDur(s) { var m = Math.floor(s / 60), r = Math.round(s - m * 60); if (r === 60) { m++; r = 0; } return m + ':' + (r < 10 ? '0' : '') + r; }
   function fmtFrames(fr, fps) { var s = fr / fps, h = Math.floor(s / 3600); return (h ? h + ':' + (Math.floor(s / 60) % 60 < 10 ? '0' : '') : '') + fmtDur(h ? s - h * 3600 : s); }
   function selected() { return state.plan.filter(function (p) { return p.on !== false; }); }
-  function outputsPer() { return 1 + (cfg.social ? 1 : 0) + (cfg.review ? 1 : 0); }
+  function outputsPer() { return 1 + (cfg.social ? 1 : 0) + (cfg.review ? 1 : 0) + (selected().some(wantsFast) ? 1 : 0); }
 
   // ---------- render: Export ----------
   function chipFor(p) {
@@ -209,7 +223,7 @@
         cb.addEventListener('change', function () { if (state.busy) return; state.off[p.key] = !cb.checked; render(); });
       }
       row.children[k].textContent = p.stem;
-      if (normal) row.children[k + 1].textContent = p.inF < 0 ? fmtDur(p.dur) : fmtFrames(p.inF, p.fps) + ' → ' + fmtFrames(p.outF, p.fps);
+      if (normal) row.children[k + 1].textContent = (p.inF < 0 ? fmtDur(p.dur) : fmtFrames(p.inF, p.fps) + ' → ' + fmtFrames(p.outF, p.fps)) + (p.speed === 'both' ? ' · +' + fastLabel() : p.speed === 'fast' ? ' · ' + fastLabel() + ' only' : '');
       else { var a = isFinite(p.srcIn) ? p.srcIn : p.start, b = isFinite(p.srcOut) ? p.srcOut : p.end; row.children[k + 1].textContent = fmtDur(a) + ' → ' + fmtDur(b); }
       row.title = p.stem + '.mp4 · ' + (p.sub || '') + ' · ' + fmtDur(p.dur) + ' · ' + p.mbps + ' Mbps · ≈' + p.gb.toFixed(2) + ' GB';
       var ch = chipFor(p), chip = row.children[k + 2]; chip.textContent = ch.t; chip.className = 'chip ' + ch.c;
@@ -240,6 +254,10 @@
     var b = document.createElement('b'); b.textContent = preview; el.appendChild(b);
     $('out-social').className = 'chip' + (cfg.social ? ' accent' : ''); $('out-social').textContent = (cfg.social ? '✓ ' : '+ ') + 'Social';
     $('out-review').className = 'chip' + (cfg.review ? ' accent' : ''); $('out-review').textContent = (cfg.review ? '✓ ' : '+ ') + 'Review pack';
+    var sp = $('speed'), anyFast = selected().some(wantsFast);
+    sp.hidden = !normal; sp.value = cfg.speedMode; sp.className = 'spd' + (anyFast ? ' on' : '');
+    sp.options[0].textContent = fastLabel() + ': Auto' + (normal && cfg.speedMode === 'auto' ? (anyFast ? ' ✓' : ' · off') : '');
+    sp.title = 'Auto = Normal + ' + fastLabel() + ' for AI#/AS# series, Normal for everything else. ' + fastLabel() + ' keeps the voice pitch; saved in a Speed folder next to the exports.';
   }
   var TONE = { queued: 'ok', ok: 'ok', skipped: 'warn', failed: 'bad', '': 'busy' };
   function setRow(i, cls, text) {
@@ -359,7 +377,7 @@
   function saveQC() { if (qcKey()) store(qcKey(), JSON.stringify(state.qcItems.slice(-300))); }
   function itemFrom(p, file, watching) {
     return { key: file, file: file, stem: path.basename(file, '.mp4'), seqId: p.seqId, seqName: p.seqName, seqStart: p.seqStart, w: p.w, h: p.h, fps: p.fps,
-             expectDur: p.expectDur, band: p.band, normal: !!p.normal, markers: p.markers || [], state: watching ? 'rendering' : 'rendered', res: null, derived: {}, opened: false, sizes: [] };
+             expectDur: p.expectDur, band: p.band, normal: !!p.normal, markers: p.markers || [], speed: p.speed || 'normal', state: watching ? 'rendering' : 'rendered', res: null, derived: {}, opened: false, sizes: [] };
   }
   function addQC(plan, watching) {
     plan.forEach(function (p) {
@@ -403,7 +421,7 @@
       status('qstatus', 'Checking ' + it.stem + '…');
       try { it.res = await Q.check(it.file, it, qcCfg(it)); } catch (e) { it.res = { error: e.message, checks: {}, pass: false, at: Date.now() }; }
       it.state = 'checked'; ran++;
-      if (it.res.pass && (cfg.social || cfg.review)) { try { await derive(it); } catch (e) { console.error(e); } }
+      if (it.res.pass && (cfg.social || cfg.review || wantsFast(it))) { try { await derive(it); } catch (e) { console.error(e); } }
       saveQC(); renderQC();
     }
     state.qcBusy = false; $('qrun').disabled = false;
@@ -418,6 +436,12 @@
     if (cfg.social && !(it.derived.social && fs.existsSync(it.derived.social))) {
       status('qstatus', 'Making the Social copy of ' + it.stem + '…');
       it.derived.social = await Q.social(it.file, info, path.join(dir, 'Social'), it.stem, cfg);
+    }
+    if (wantsFast(it) && !(it.derived.speed && fs.existsSync(it.derived.speed))) {
+      var fac = Number(cfg.speedFactor) || 1.2;
+      status('qstatus', 'Making the ' + fastLabel() + ' copy of ' + it.stem + '…');
+      it.derived.speed = await Q.speed(it.file, info, path.join(dir, 'Speed'), it.stem, fac);
+      it.derived.speedCheck = it.derived.speed ? await Q.speedCheck(it.file, it.derived.speed, fac, info.audio) : { ok: false, txt: 'ffmpeg could not make it' };
     }
     var rv = it.derived.review || {}, have = function (k) { return rv[k] && fs.existsSync(rv[k]); };
     if (cfg.review && !((!cfg.pack720 || have('review')) && (!cfg.packSheet || have('sheet')) && (!cfg.packCover || have('cover')))) {
@@ -484,8 +508,10 @@
     }
     var der = it.derived || {}, rv = der.review || {};
     if (rv.sheet && fs.existsSync(rv.sheet)) { var th = document.createElement('div'); th.className = 'thumbs'; var img = document.createElement('img'); img.src = 'file://' + rv.sheet.split('/').map(encodeURIComponent).join('/') + '?t=' + Date.now(); th.appendChild(img); d.appendChild(th); }
-    var got = []; if (der.social) got.push('Social'); if (rv.review) got.push('Review 720p'); if (rv.sheet) got.push('Contact sheet'); if (rv.cover) got.push('Cover PNG');
+    var got = []; if (der.social) got.push('Social'); if (der.speed) got.push(path.basename(der.speed).replace(/^.*_/, '').replace(/\.mp4$/, '')); if (rv.review) got.push('Review 720p'); if (rv.sheet) got.push('Contact sheet'); if (rv.cover) got.push('Cover PNG');
     if (got.length) line('Made', got.join(' · '), 'ok');
+    if (der.speedCheck) line(fastLabel() + ' copy', der.speedCheck.txt + (der.speedCheck.ok ? ' · listen to one before sending' : ''), der.speedCheck.ok ? 'ok' : 'bad');
+    if (der.speed && fs.existsSync(der.speed)) { var pl = document.createElement('div'); pl.className = 'row'; var pb = document.createElement('button'); pb.textContent = 'Play ' + fastLabel(); pb.addEventListener('click', function (e) { e.stopPropagation(); openPath(der.speed); }); pl.appendChild(pb); d.appendChild(pl); }
     var row = document.createElement('div'); row.className = 'row';
     var mk = function (label, fn, cls) { var b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.addEventListener('click', function (e) { e.stopPropagation(); fn(b); }); row.appendChild(b); return b; };
     if (r && (!r.pass || r.warn) && it.seqId) mk('Go to problem', async function () {
@@ -528,14 +554,16 @@
     var saved = state.info ? store('drive:' + state.info.projectPath) : null;
     state.driveDir = saved || (drive ? path.join(drive.root, 'UAI Deliveries', projName() || 'Export') : '');
     $('asana-task').value = state.info ? store('task:' + state.info.projectPath) || '' : '';
+    fio.results = [];
     renderDeliver();
   }
   function outgoing() {
     var files = [], held = [];
     state.qcItems.forEach(function (it) {
       if (!it.res || !it.res.pass) { if (it.res || it.state === 'missing') held.push(it); return; }
-      if (cfg.upMaster && fs.existsSync(it.file)) files.push({ it: it, f: it.file, kind: 'Master' });
       var d = it.derived || {};
+      if (cfg.upMaster && it.speed !== 'fast' && fs.existsSync(it.file)) files.push({ it: it, f: it.file, kind: 'Master' });
+      if (cfg.upSpeed && d.speed && d.speedCheck && d.speedCheck.ok && fs.existsSync(d.speed)) files.push({ it: it, f: d.speed, kind: fastLabel(), sub: 'Speed' });
       if (cfg.upSocial && d.social && fs.existsSync(d.social)) files.push({ it: it, f: d.social, kind: 'Social', sub: 'Social' });
       if (cfg.upReview && d.review) ['review', 'sheet', 'cover'].forEach(function (k) { if (d.review[k] && fs.existsSync(d.review[k])) files.push({ it: it, f: d.review[k], kind: 'Review', sub: 'Review' }); });
     });
@@ -553,17 +581,128 @@
     $('drivenote').textContent = drive ? 'Copied into the Drive folder on this Mac; Drive for desktop uploads it.' : 'Google Drive for desktop is not set up on this Mac: choose any folder, or install Drive for desktop and sign in.';
     $('asanasum').textContent = cfg.asanaOn ? 'QC 1 · ' + (cfg.asanaProj || 'Creative Requests') : 'off';
     $('slacksum').textContent = cfg.slackOn ? (cfg.slackCh || 'channel not chosen') : 'off';
-    var n = o.files.length + (cfg.upReport && o.passed.length ? 1 : 0), bytes = o.files.reduce(function (s, x) { try { return s + fs.statSync(x.f).size; } catch (e) { return s; } }, 0);
+    var vids = F && cfg.fioOn ? fioVideos(o) : [];
+    var n = cfg.driveOn ? o.files.length + (cfg.upReport && o.passed.length ? 1 : 0) : 0, bytes = o.files.reduce(function (s, x) { try { return s + fs.statSync(x.f).size; } catch (e) { return s; } }, 0);
     $('dcount').textContent = n ? n + ' files · ' + (bytes / 1e9).toFixed(2) + ' GB' : '';
     box.innerHTML = '';
     if (!o.files.length && !o.held.length) box.innerHTML = '<div class="empty">Run QC first: only files that pass go out.</div>';
-    o.files.forEach(function (x) { var r = document.createElement('div'); r.className = 'drow'; r.innerHTML = '<span class="n"></span><span class="chip ok"></span>'; r.children[0].textContent = path.basename(x.f); r.children[1].textContent = x.kind; box.appendChild(r); });
+    o.files.forEach(function (x) {
+      var r = document.createElement('div'); r.className = 'drow'; r.innerHTML = '<span class="n"></span><span class="lnk"></span>';
+      r.children[0].textContent = path.basename(x.f); r.children[0].title = x.f;
+      var res = fio.results.filter(function (y) { return y.file === x.f; })[0], cell = r.children[1];
+      if (res && res.url) {
+        var a = document.createElement('a'); a.href = '#'; a.textContent = res.url.replace(/^https?:\/\//, ''); a.title = res.url + (res.replaced ? ' · version ' + res.versions + ' on top' : '');
+        a.addEventListener('click', function (e) { e.preventDefault(); cp.execFile('/usr/bin/open', [res.url]); });
+        var b = document.createElement('button'); b.textContent = 'Copy'; b.addEventListener('click', function () { pbcopy(res.url); b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); });
+        cell.appendChild(a); cell.appendChild(b);
+      } else if (res && res.pct !== undefined) { var pc = document.createElement('span'); pc.className = 'pct'; pc.textContent = res.err ? 'failed' : Math.round(res.pct * 100) + '%'; if (res.err) pc.title = res.err; cell.appendChild(pc); }
+      var ch = document.createElement('span'); ch.className = 'chip ok'; ch.textContent = x.kind; cell.appendChild(ch);
+      box.appendChild(r);
+    });
     if (cfg.upReport && o.passed.length) { var rr = document.createElement('div'); rr.className = 'drow'; rr.innerHTML = '<span class="n">QC report (.md)</span><span class="chip ok">Report</span>'; box.appendChild(rr); }
     o.held.forEach(function (it) { var r = document.createElement('div'); r.className = 'drow held'; r.innerHTML = '<span class="n"></span><span class="chip bad">held</span>'; r.children[0].textContent = it.stem + '.mp4'; box.appendChild(r); });
-    var steps = []; if (n && state.driveDir) steps.push('copy ' + n + ' files'); if (cfg.asanaOn) steps.push('Asana'); if (cfg.slackOn) steps.push('Slack');
+    var steps = []; if (n && state.driveDir) steps.push('copy ' + n + ' files'); if (vids.length && fioReady()) steps.push('Frame.io ' + vids.length); if (cfg.asanaOn) steps.push('Asana'); if (cfg.slackOn) steps.push('Slack');
     if (!armed) $('handoff').textContent = steps.length ? 'Hand off: ' + steps.join(' + ') : 'Hand off';
-    $('handoff').disabled = !!state.handing || !o.passed.length || !(n && state.driveDir || cfg.asanaOn || cfg.slackOn);
+    $('handoff').disabled = !!state.handing || !o.passed.length || !(n && state.driveDir || vids.length && fioReady() || cfg.asanaOn || cfg.slackOn);
+    renderFio();
   }
+  // ---------- Frame.io ----------
+  var fio = { projects: null, folders: {}, loading: false, results: [], busy: false };
+  function fioDestKey() { return state.info ? 'fio:' + state.info.projectPath : ''; }
+  function fioDest() {
+    var d = null; try { d = JSON.parse(store(fioDestKey()) || 'null'); } catch (e) {}
+    return d || (F && F.get().dest) || null;
+  }
+  function fioSaveDest(d) { if (fioDestKey()) store(fioDestKey(), JSON.stringify(d)); if (F) F.set({ dest: d }); }
+  function fioVideos(o) { return o.files.filter(function (x) { return /\.mp4$/i.test(x.f) && x.kind !== 'Review'; }); }
+  function fioReady() { return !!(F && cfg.fioOn && F.isConnected() && fioDest() && fioDest().projectId); }
+  function opt(sel, value, text) { var o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o); return o; }
+  function renderFio() {
+    if (!F) { $('fiocard').hidden = true; return; }
+    var set = F.isSetUp(), con = F.isConnected(), c = F.get(), d = fioDest();
+    $('fioredir').textContent = F.REDIRECT;
+    $('fiosetup').hidden = set && !fio.keys;
+    if (document.activeElement !== $('fio-id')) $('fio-id').value = c.clientId || '';
+    if (document.activeElement !== $('fio-secret')) $('fio-secret').value = c.clientSecret || '';
+    $('fio-connect').textContent = con ? 'Reconnect' : 'Connect';
+    $('fio-connect').hidden = con && !fio.keys;
+    $('fio-out').hidden = !con; $('fio-keys').hidden = !set;
+    $('fiouser').textContent = con ? (c.user && (c.user.name || c.user.email) ? 'Signed in · ' + (c.user.name || c.user.email) : 'Signed in') : set ? 'Not connected' : 'Set up once:';
+    $('fiodest').hidden = !con;
+    $('fionote').title = 'Same name in the folder = new version on top (same link, comments kept).';
+    $('fiosum').textContent = !cfg.fioOn ? 'off' : !con ? 'not connected' : d && d.projectName ? d.projectName + (d.folderName ? ' › ' + d.folderName : '') : 'choose a project';
+    if (con && !fio.projects && !fio.loading) fioLoadProjects();
+    if (con) fioFillSelects();
+  }
+  function fioFillSelects() {
+    var d = fioDest() || {}, ps = $('fio-proj'), fs2 = $('fio-folder');
+    ps.innerHTML = '';
+    if (!fio.projects) { opt(ps, '', fio.loading ? 'Loading projects…' : 'Projects not loaded'); }
+    else {
+      opt(ps, '', 'Choose a project…');
+      fio.projects.forEach(function (p) { opt(ps, p.id, p.name + (p.workspace_name ? '  ·  ' + p.workspace_name : '')); });
+      ps.value = d.projectId && fio.projects.some(function (p) { return p.id === d.projectId; }) ? d.projectId : '';
+    }
+    fs2.innerHTML = '';
+    var proj = fio.projects && fio.projects.filter(function (p) { return p.id === ps.value; })[0];
+    if (!proj) { opt(fs2, '', '—'); fs2.disabled = true; return; }
+    fs2.disabled = false;
+    opt(fs2, '__root', 'Project root');
+    var subs = fio.folders[proj.id];
+    if (!Array.isArray(subs)) { opt(fs2, '__loading', 'Loading folders…'); if (!subs) fioLoadFolders(proj); subs = []; }
+    else subs.forEach(function (f) { opt(fs2, f.id, f.name); });
+    var pn = projName();
+    if (pn && !subs.some(function (f) { return f.name.toLowerCase() === pn.toLowerCase(); })) opt(fs2, '__new', 'New folder: ' + pn);
+    fs2.value = d.projectId === proj.id && d.folderKey && [].some.call(fs2.options, function (o) { return o.value === d.folderKey; }) ? d.folderKey : '__root';
+  }
+  async function fioLoadProjects() {
+    fio.loading = true; fioNote('Loading Frame.io projects…');
+    try {
+      var c = F.get(), accs = await F.accounts();
+      if (!accs.length) throw new Error('this Adobe ID has no Frame.io account');
+      var acc = accs.filter(function (a) { return a.id === c.accountId; })[0] || accs[0];
+      if (acc.id !== c.accountId) F.set({ accountId: acc.id });
+      fio.projects = (await F.projectsAll(acc.id)).sort(function (a, b) { return String(a.name).localeCompare(b.name); });
+      fioNote(fio.projects.length + (fio.projects.length === 1 ? ' project' : ' projects') + ' in ' + (acc.display_name || 'the account') + '.');
+    } catch (e) { fioNote(e.message, 'bad'); }
+    fio.loading = false; renderFio();
+  }
+  async function fioLoadFolders(proj) {
+    if (fio.folders[proj.id] === 'loading') return;
+    fio.folders[proj.id] = 'loading';
+    try { fio.folders[proj.id] = (await F.subfolders(F.get().accountId, proj.root_folder_id)).sort(function (a, b) { return String(a.name).localeCompare(b.name); }); }
+    catch (e) { fio.folders[proj.id] = []; fioNote(e.message, 'bad'); }
+    fioFillSelects();
+  }
+  function fioPick() {
+    var ps = $('fio-proj'), fs2 = $('fio-folder'), proj = fio.projects && fio.projects.filter(function (p) { return p.id === ps.value; })[0];
+    if (!proj) { fioSaveDest(null); renderFio(); return; }
+    var key = fs2.value && fs2.value !== '__loading' ? fs2.value : '__root', subs = Array.isArray(fio.folders[proj.id]) ? fio.folders[proj.id] : [];
+    var f = subs.filter(function (x) { return x.id === key; })[0];
+    fioSaveDest({ accountId: F.get().accountId, projectId: proj.id, projectName: proj.name, rootId: proj.root_folder_id, folderKey: key,
+      folderName: key === '__root' ? '' : key === '__new' ? projName() : f ? f.name : '' });
+    renderFio(); renderDeliver();
+  }
+  function fioNote(t, tone) { var el = $('fionote'); el.textContent = t || ''; el.className = 'note' + (tone ? ' tone-' + tone : ''); }
+  async function fioConnect() {
+    var id = $('fio-id').value.trim(), sec = $('fio-secret').value.trim();
+    if (id && sec) F.set({ clientId: id, clientSecret: sec });
+    $('fio-connect').disabled = true;
+    try { var u = await F.connect(function (t) { fioNote(t); }); fio.keys = false; fio.projects = null; fioNote('Connected as ' + (u.name || u.email) + '.', 'ok'); if (!cfg.fioOn) { cfg.fioOn = true; saveCfg(); writeEl($('fio-on'), true); } }
+    catch (e) { fioNote(e.message, 'bad'); }
+    $('fio-connect').disabled = false; renderFio(); renderDeliver();
+  }
+  async function fioFolderId(d) {
+    if (d.folderKey === '__root' || !d.folderKey) return d.rootId;
+    if (d.folderKey === '__new') {
+      var id = await F.folderPath(d.accountId, d.rootId, [d.folderName || projName()]);
+      d.folderKey = id; fioSaveDest(d); delete fio.folders[d.projectId];
+      return id;
+    }
+    return d.folderKey;
+  }
+  function fioLinksText(list) { return list.filter(function (r) { return r.url; }).map(function (r) { return r.name + (r.replaced ? ' (v' + r.versions + ')' : '') + ': ' + r.url; }).join('\n'); }
+
   function qcReport(o) {
     var lines = ['# QC report — ' + projName(), '', 'Checked by UAI Smart Export ' + localVersion() + ' · ' + new Date().toLocaleString(), '',
       '| File | Result | Start / end | Loudness | Duration | Codec · size |', '|---|---|---|---|---|---|'];
@@ -572,6 +711,8 @@
       var c = it.res.checks || {}, t = function (k) { return c[k] ? String(c[k].txt).replace(/\|/g, '/') : ''; };
       lines.push('| ' + it.stem + '.mp4 | ' + (it.res.pass ? 'passed' : 'FIX') + ' | ' + t('frames') + ' | ' + t('loud') + ' | ' + t('dur') + ' | ' + t('codec') + ' |');
     });
+    var sp = state.qcItems.filter(function (it) { return it.derived && it.derived.speedCheck; });
+    if (sp.length) { lines.push('', '| ' + fastLabel() + ' copy | Check |', '|---|---|'); sp.forEach(function (it) { lines.push('| ' + path.basename(it.derived.speed || it.stem) + ' | ' + (it.derived.speedCheck.ok ? 'passed' : 'FIX') + ' · ' + String(it.derived.speedCheck.txt).replace(/\|/g, '/') + ' |'); }); }
     lines.push('', o.passed.length + ' passed · ' + o.held.length + ' held');
     return lines.join('\n');
   }
@@ -579,11 +720,13 @@
   function copyFile(a, b) { return new Promise(function (res, rej) { fs.copyFile(a, b, function (e) { if (e) rej(e); else res(); }); }); }
   async function handoff() {
     if (state.handing) return;
-    var o = outgoing(), n = o.files.length + (cfg.upReport && o.passed.length ? 1 : 0);
+    var o = outgoing(), n = cfg.driveOn ? o.files.length + (cfg.upReport && o.passed.length ? 1 : 0) : 0;
+    var vids = F && fioReady() ? fioVideos(o) : [], dest = fioDest();
+    if (cfg.fioOn && F && !fioReady()) { status('dstatus', !F.isConnected() ? 'Frame.io is on but not connected: press Connect (or untick it).' : 'Frame.io: choose a project first.', 'warn'); $('fiocard').open = true; return; }
     if (!armed) {
       armed = setTimeout(function () { armed = 0; renderDeliver(); status('dstatus', 'Not confirmed: nothing was copied.'); }, 8000);
       $('handoff').textContent = 'Confirm hand off';
-      status('dstatus', 'Will ' + [n && state.driveDir ? 'copy ' + n + ' files to ' + driveLabel(state.driveDir) : '', cfg.asanaOn || cfg.slackOn ? 'copy a hand-off prompt for Claude (Asana' + (cfg.slackOn ? ' + Slack draft' : '') + ', you confirm there)' : ''].filter(Boolean).join(', then ') + '. ' + o.held.length + ' held file(s) stay. Press Confirm.', 'warn');
+      status('dstatus', 'Will ' + [n && state.driveDir ? 'copy ' + n + ' files to ' + driveLabel(state.driveDir) : '', vids.length ? 'upload ' + vids.length + ' video(s) to Frame.io › ' + dest.projectName + (dest.folderName ? ' › ' + dest.folderName : '') + ' (same name = new version on top) and copy the share links' : '', cfg.asanaOn || cfg.slackOn ? 'copy a hand-off prompt for Claude (Asana' + (cfg.slackOn ? ' + Slack draft' : '') + ', you confirm there)' : ''].filter(Boolean).join(', then ') + '. ' + o.held.length + ' held file(s) stay. Press Confirm.', 'warn');
       return;
     }
     clearTimeout(armed); armed = 0; state.handing = true; renderDeliver();
@@ -594,7 +737,7 @@
         reportFile = path.join(rdir, 'QC_Report_' + N.camel(projName()) + '_' + N.date() + '.md'); fs.writeFileSync(reportFile, report, 'utf8');
       }
       var copied = [];
-      if (n && state.driveDir) {
+      if (cfg.driveOn && n && state.driveDir) {
         fs.mkdirSync(state.driveDir, { recursive: true });
         var all = o.files.slice(); if (reportFile) all.push({ f: reportFile, sub: '' });
         for (var i = 0; i < all.length; i++) {
@@ -604,18 +747,37 @@
           await copyFile(all[i].f, dest); copied.push(dest);
         }
       }
-      var msg = copied.length ? copied.length + ' files copied to ' + driveLabel(state.driveDir) : '';
+      var msg = copied.length ? copied.length + ' files copied to ' + driveLabel(state.driveDir) : '', links = '';
+      if (vids.length) {
+        var folderId = await fioFolderId(dest), fails = 0;
+        fio.results = vids.map(function (x) { return { file: x.f, name: path.basename(x.f), pct: 0 }; }); renderDeliver();
+        F.api.onWait = function (sec) { status('dstatus', 'Frame.io asks to slow down: waiting ' + sec + ' s…', 'warn'); };
+        for (var v = 0; v < vids.length; v++) {
+          var slot = fio.results[v];
+          status('dstatus', 'Frame.io ' + (v + 1) + ' of ' + vids.length + ' — uploading ' + slot.name);
+          try {
+            var res = await F.deliver({ accountId: dest.accountId, projectId: dest.projectId, folderId: folderId }, vids[v].f, function (pc) { slot.pct = pc; renderDeliver(); });
+            Object.assign(slot, res); renderDeliver();
+          } catch (e) { fails++; slot.err = e.message; console.error(e); renderDeliver(); }
+        }
+        F.api.onWait = null;
+        links = fioLinksText(fio.results);
+        if (links) await pbcopy(links);
+        var ok = fio.results.filter(function (r) { return r.url; }).length, vers = fio.results.filter(function (r) { return r.replaced; }).length;
+        msg += (msg ? '. ' : '') + ok + ' uploaded to Frame.io' + (vers ? ' (' + vers + ' as a new version on top)' : '') + (ok ? ', share links copied' : '') + (fails ? '; ' + fails + ' failed: ' + fio.results.filter(function (r) { return r.err; })[0].err : '');
+      }
       if (cfg.asanaOn || cfg.slackOn) {
         var task = $('asana-task').value.trim() || projName();
         var rel = state.driveDir && drive && state.driveDir.indexOf(drive.root) === 0 ? 'My Drive' + state.driveDir.slice(drive.root.length) : state.driveDir;
         var prompt = ['UAI Smart Export hand-off — ' + projName(), '',
           'QC passed: ' + o.passed.length + ' video(s). Held for fixes: ' + (o.held.map(function (x) { return x.stem; }).join(', ') || 'none') + '.',
-          (state.driveDir && drive && state.driveDir.indexOf(drive.root) === 0 ? 'Files are in Google Drive (' + drive.account + '): ' + rel : 'Files were copied to this folder (not a Google Drive folder): ' + rel), ''].concat(
-          cfg.asanaOn ? ['1. Asana, project "' + (cfg.asanaProj || 'Creative Requests') + '": find (or create) the task "' + task + '", move it to QC 1 (QC chain Hitesh → Khusi → Johnson → ANIK) and add a comment with the Drive folder link and the QC report below.'] : []).concat(
+          (!copied.length ? 'Nothing was copied to Drive.' : state.driveDir && drive && state.driveDir.indexOf(drive.root) === 0 ? 'Files are in Google Drive (' + drive.account + '): ' + rel : 'Files were copied to this folder (not a Google Drive folder): ' + rel)].concat(
+          links ? ['Frame.io share links:', links] : []).concat(['']).concat(
+          cfg.asanaOn ? ['1. Asana, project "' + (cfg.asanaProj || 'Creative Requests') + '": find (or create) the task "' + task + '", move it to QC 1 (QC chain Hitesh → Khusi → Johnson → ANIK) and add a comment with the ' + (links ? 'Frame.io links, ' : '') + 'Drive folder link and the QC report below.'] : []).concat(
           cfg.slackOn ? [(cfg.asanaOn ? '2' : '1') + '. Draft a short Slack note for ' + (cfg.slackCh || '[channel not chosen — ask me]') + ' with the Drive link and the QC result. Show me the text and wait for my OK before posting.'] : []).concat(
           ['', 'Show me what you will change and wait for my confirmation before you change anything in Asana or Slack.', '', report]).join('\n');
         await pbcopy(prompt);
-        msg += (msg ? '. ' : '') + 'Hand-off prompt copied: paste it into the Claude app';
+        msg += (msg ? '. ' : '') + 'Hand-off prompt copied (with the Frame.io links): paste it into the Claude app';
         cp.execFile('/usr/bin/open', ['-a', 'Claude'], function () {});
       }
       status('dstatus', (msg || 'Done') + '.', 'ok');
@@ -738,7 +900,7 @@
   var BIND = { capgb: 'capGb', capmbps: 'capMbps', rule: 'rule', replace: 'replace', autostart: 'autostart', autoqc: 'autoqc', chkFrames: 'chkFrames',
     chkLoud: 'chkLoud', lufs: 'lufs', chkDur: 'chkDur', chkCodec: 'chkCodec', notify: 'notify', pack720: 'pack720', packMB: 'packMB', packSheet: 'packSheet',
     packCover: 'packCover', guard: 'guard', autoGamma: 'autoGamma', 'up-master': 'upMaster', 'up-social': 'upSocial', 'up-review': 'upReview', 'up-report': 'upReport',
-    'asana-on': 'asanaOn', 'asana-proj': 'asanaProj', 'slack-on': 'slackOn', 'slack-ch': 'slackCh' };
+    'asana-on': 'asanaOn', 'asana-proj': 'asanaProj', 'slack-on': 'slackOn', 'slack-ch': 'slackCh', 'up-speed': 'upSpeed', 'drive-on': 'driveOn', 'fio-on': 'fioOn' };
   function readEl(el) { return el.type === 'checkbox' ? el.checked : el.type === 'number' ? (isFinite(parseFloat(el.value)) ? parseFloat(el.value) : null) : el.value; }
   function writeEl(el, v) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
   Object.keys(BIND).forEach(function (id) {
@@ -799,6 +961,7 @@
   $('nscope').addEventListener('change', function () { if (state.busy) { $('nscope').value = state.nscope; return; } state.nscope = $('nscope').value; store('opt:nscope', state.nscope); refresh(); });
   $('out-social').addEventListener('click', function () { cfg.social = !cfg.social; saveCfg(); render(); });
   $('out-review').addEventListener('click', function () { cfg.review = !cfg.review; saveCfg(); render(); });
+  $('speed').addEventListener('change', function () { if (state.busy) { $('speed').value = cfg.speedMode; return; } cfg.speedMode = $('speed').value; saveCfg(); render(); });
   $('selall').addEventListener('click', function () { if (state.busy) return; var allOn = state.plan.every(function (p) { return p.on; }); state.plan.forEach(function (p) { state.off[p.key] = allOn; }); render(); });
   $('selactive').addEventListener('click', function () { if (state.busy || !state.info) return; state.plan.forEach(function (p) { state.off[p.key] = p.seqId !== state.info.activeId; }); render(); });
   $('refresh').addEventListener('click', function () { refresh().then(checkGamma); });
@@ -826,6 +989,14 @@
   });
   $('asana-task').addEventListener('input', function () { if (state.info) store('task:' + state.info.projectPath, $('asana-task').value); });
   $('handoff').addEventListener('click', handoff);
+  if (F) {
+    $('fio-connect').addEventListener('click', fioConnect);
+    $('fio-out').addEventListener('click', function () { F.disconnect(); fio.projects = null; fioNote('Disconnected.'); renderDeliver(); });
+    $('fio-keys').addEventListener('click', function () { fio.keys = !fio.keys; renderFio(); });
+    $('fio-proj').addEventListener('change', fioPick);
+    $('fio-folder').addEventListener('change', fioPick);
+    ['fio-id', 'fio-secret'].forEach(function (id) { $(id).addEventListener('change', function () { F.set(id === 'fio-id' ? { clientId: $(id).value.trim() } : { clientSecret: $(id).value.trim() }); renderFio(); }); });
+  }
   $('gammafix').addEventListener('click', fixGamma);
   $('gammax').addEventListener('click', function () { if (state.info) state.gammaHidden[state.info.projectPath] = true; $('gamma').hidden = true; });
   $('updatebtn').addEventListener('click', applyUpdate);

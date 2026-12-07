@@ -2,7 +2,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Luma%20Cut-1.12.3-fa914f?style=flat-square" alt="Luma Cut 1.12.3">
-  <img src="https://img.shields.io/badge/Smart%20Export-1.11.0-fa914f?style=flat-square" alt="Smart Export 1.11.0">
+  <img src="https://img.shields.io/badge/Smart%20Export-1.12.0-fa914f?style=flat-square" alt="Smart Export 1.12.0">
   <img src="https://img.shields.io/badge/Arena%20Hub-0.7.0-4f8cff?style=flat-square" alt="Arena Hub 0.7.0">
   <img src="https://img.shields.io/badge/Premiere%20MCP-1.31.0-3a3a3f?style=flat-square" alt="Premiere MCP 1.31.0">
   <img src="https://img.shields.io/badge/Premiere%20Pro-2020%2B-1c1c1e?style=flat-square" alt="Premiere Pro 2020+">
@@ -35,6 +35,10 @@
 | **Premiere MCP** | Lets Claude read and drive Premiere (timelines, clips, effects, exports). Team-tested version, one installer. | [`mcp/`](mcp/) |
 
 ## What's new
+**Smart Export 1.12.0** · 2026-12-07 12:00
+- **Speed: Normal / 1.2x / Both** before export — Auto makes Normal + 1.2x for AI#/AS# series. The 1.2x copy keeps the voice pitch, lands in a `Speed` folder as `<name>_1.2x.mp4` and is checked (length, sync, level, stereo)
+- **Frame.io in Deliver** — upload passed videos to a project folder; a video with the same name goes on top as the next version (same link, comments kept); share links are copied and go into the Asana hand-off. One-time setup: [Frame.io setup](docs/frameio-setup.md)
+
 **Luma Cut 1.12.3** · 2026-12-04 12:30
 - **No leftover engine runs** — when the watchdog or Stop ends a Claude run, the engine it started is stopped too (only that client's), so the fallback never works on the same clips twice
 - **Clip files never half-written** — a stopped run can't leave a broken clip analysis that counts as done
@@ -147,7 +151,8 @@ Needs a Mac, Premiere Pro 2020 or newer, Adobe Media Encoder (for Smart Export).
 - **Colour grading export:** one 4K H.264 file per enabled V1 clip, named after the clip, into the client's **Final Output**. AC folders: every file under 1.9 GB. Client folders: 8K → 4K at 4.5–4.8 GB, 4K under 2 GB.
 - **Normal export:** whole sequence, clips by cuts or markers named “Clip …”; match source, medium bitrate, versioned names.
 - **QC** checks every file as soon as Media Encoder finishes; **Social** and **Review pack** copies are made from the passed master.
-- **Deliver** copies only passed files to Google Drive and prepares the Asana QC 1 / Slack hand-off for Claude.
+- **Speed:** Normal, 1.2x or both (Auto = both for AI#/AS# series); 1.2x keeps the voice pitch and is checked.
+- **Deliver** sends only passed files to Google Drive and/or **Frame.io** (same name = new version on top, share links copied) and prepares the Asana QC 1 / Slack hand-off for Claude.
 
 [Full Smart Export guide →](docs/smart-export.md)
 

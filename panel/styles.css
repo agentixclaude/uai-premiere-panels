@@ -153,3 +153,14 @@ details.fold .updates .upd:not(.latest) { opacity: .85; }
 
 .tg label { display: inline-flex; align-items: center; gap: 6px; }
 .row.tg { gap: 8px; }
+/* 1.12: speed select on Export, Send row + Frame.io on Deliver */
+.outs select.spd { height: 22px; font-size: 11px; padding: 0 20px 0 8px; width: auto; max-width: 150px; background-position: right 5px center; }
+.outs select.spd.on { border-color: var(--accent); color: var(--accent-text); }
+.sendrow { margin-top: 6px; }
+.drow .lnk { display: inline-flex; gap: 6px; align-items: center; }
+.drow .lnk a { color: var(--accent-text); text-decoration: none; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drow .lnk button { height: 20px; font-size: 10.5px; padding: 0 7px; }
+.drow .pct { font-variant-numeric: tabular-nums; color: var(--text-3); }
+.fiorow { gap: 10px; }
+.fiorow #fio-connect { margin-left: auto; }
+.fiorow button.link { font-size: 11px; }
