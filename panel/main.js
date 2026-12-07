@@ -37,7 +37,7 @@
 
   // ---------- settings ----------
   var DEF = { capGb: 1.9, capMbps: 200, rule: 'auto', replace: false, autostart: false,
-    tplGrade: '{Clip}', tplNormal: '{Project}_{Sequence}_{Clip}_{Ratio}_v{NN}', neverGrade: false, neverNormal: true,
+    tplGrade: '{Raw}', tplNormal: '{Raw}', neverGrade: false, neverNormal: true,
     autoqc: true, chkFrames: true, chkLoud: true, lufs: -14, chkDur: true, chkCodec: true, notify: true,
     pack720: true, packMB: 16, packSheet: true, packCover: true, guard: true, autoGamma: true, social: false, review: false,
     upMaster: true, upSocial: true, upReview: true, upReport: true, asanaOn: false, asanaProj: 'Creative Requests', slackOn: false, slackCh: '', driveAcct: '',
@@ -58,6 +58,8 @@
   // 1.11.0: AC cap moved from 2 GB to 1.9 GB (once; a custom cap under 2 GB is kept)
   if (!store('cap19')) { if (!(cfg.capGb < 2)) cfg.capGb = 1.9; store('cap19', '1'); saveCfg(); }
 
+  // 1.12: every export is named after its raw (source media) file, once for existing settings
+  if (!store('raw112')) { cfg.tplGrade = '{Raw}'; cfg.tplNormal = '{Raw}'; store('raw112', '1'); }
   // 1.12: Social copy and Review pack chips are gone (Frames on QC still makes a contact sheet); 1.2x is Auto or Off
   cfg.social = false; cfg.review = false; if (cfg.speedMode !== 'normal') cfg.speedMode = 'auto';
   if (!cfg.existsNormal) cfg.existsNormal = cfg.neverNormal === false ? (cfg.replace ? 'replace' : 'skip') : 'version';
@@ -157,8 +159,18 @@
   function buildPlan() {
     if (!state.info) return [];
     var plan = [], taken = {}, files = dirFiles(state.outDir), proj = projName();
-    var nameFor = function (seqName, clip, w, h) {
-      return N.pick(tpl(), { project: proj, sequence: seqName, clip: clip, ratio: N.ratio(w, h) }, files, taken, { never: never() });
+    var nameFor = function (seqName, clip, w, h, raw) {
+      return N.pick(tpl(), { project: proj, sequence: seqName, clip: clip, raw: raw, ratio: N.ratio(w, h) }, files, taken, { never: never() });
+    };
+    // raw file of a Normal range = the video item covering most of it (lower track wins a tie)
+    var rawIn = function (s, a, b) {
+      var best = null, bo = 0;
+      (s.items || []).forEach(function (it) {
+        if (!it.f || !/^V/.test(it.t)) return;
+        var o = Math.min(b, Number(it.e)) - Math.max(a, Number(it.s)), tn = parseInt(String(it.t).slice(1), 10) || 99;
+        if (o > bo || (o === bo && o > 0 && best && tn < best.tn)) { bo = o; best = { f: it.f, tn: tn }; }
+      });
+      return best ? best.f : '';
     };
     var finish = function (p, nm) {
       p.stem = nm.stem; p.out = path.join(state.outDir, nm.stem + '.mp4');
@@ -176,7 +188,7 @@
           finish({ key: s.id + '|' + c.start, on: true, seqId: s.id, seqName: s.name, start: c.start, end: c.end, dur: dur,
             expectDur: dur - 2 * edge, seqStart: c.start + edge, fps: fps, srcIn: c.inPoint, srcOut: c.outPoint, mbps: r.mbps, band: r.band, rule: r.rule,
             w: f.w, h: f.h, gb: (r.mbps + AUDIO_MBPS) * dur / 8000, markers: s.markers || [], speed: 'normal', sub: r.rule + ' · ' + r.mbps + ' Mbps' },
-            nameFor(s.name, c.name, f.w, f.h));
+            nameFor(s.name, c.name, f.w, f.h, c.raw));
         });
       });
       return plan;
@@ -189,10 +201,11 @@
       var tb = Number(s.timebase), fps = C.TICKS / tb, f = frameFor(s.w, s.h);
       var mbps = Math.max(6, Math.min(60, Math.round(f.w * f.h * fps * BPP / 1e6))), nested = !!nestedNames[s.name];
       var add = function (clipName, inF, outF, dur, key, sub) {
+        var rawF = inF < 0 ? rawIn(s, 0, dur * C.TICKS) : rawIn(s, inF * tb, outF * tb);
         finish({ normal: true, key: key, on: !(key in state.off ? state.off[key] : nested), nested: nested, sub: sub,
           seqId: s.id, seqName: s.name, inF: inF, outF: outF, dur: dur, expectDur: dur, seqStart: inF < 0 ? 0 : inF / fps,
           fpsTicks: tb, fps: fps, mbps: mbps, maxMbps: Math.round(mbps * 1.3), w: f.w, h: f.h, gb: (mbps + AUDIO_MBPS) * dur / 8000,
-          band: null, markers: s.markers || [], speed: speedOf(s.name) }, nameFor(s.name, clipName, f.w, f.h));
+          band: null, markers: s.markers || [], speed: speedOf(s.name), raw: rawF }, nameFor(s.name, clipName, f.w, f.h, rawF));
       };
       if (state.nscope === 'seq') {
         var endT = Number(s.end);
@@ -278,7 +291,7 @@
   }
   function renderOutline() {
     var normal = state.mode === 'normal', first = selected()[0];
-    var preview = first ? first.stem : N.pick(tpl(), { project: projName() || 'Project', sequence: 'Sequence', clip: normal ? 'Clip01' : 'CAM1-0001', ratio: '9x16' }, [], {}, {}).stem;
+    var preview = first ? first.stem : N.pick(tpl(), { project: projName() || 'Project', sequence: 'Sequence', clip: normal ? 'Clip01' : 'CAM1-0001', raw: normal ? 'AI#083_raw.mov' : 'C0020.MP4', ratio: '9x16' }, [], {}, {}).stem;
     var rule = normal ? 'match source · medium' : (gradeRule() === 'ac' ? 'Agency · under ' + cfg.capGb + ' GB' : 'Clone · 8K→4K 4.5–4.8 GB · 4K <2 GB');
     var el = $('outlinetext'); el.innerHTML = '';
     el.appendChild(document.createTextNode('H.264 · ' + rule + (cfg.autoqc ? ' · Auto QC' : '') + ' · '));
@@ -679,7 +692,9 @@
     else subs.forEach(function (f) { opt(fs2, f.id, f.name); });
     var pn = projName();
     if (pn && !subs.some(function (f) { return f.name.toLowerCase() === pn.toLowerCase(); })) opt(fs2, '__new', 'New folder: ' + pn);
-    fs2.value = d.projectId === proj.id && d.folderKey && [].some.call(fs2.options, function (o) { return o.value === d.folderKey; }) ? d.folderKey : '__root';
+    // default = this Premiere project's own folder: raw names (C0020) repeat across jobs, and same name = new version on top
+    var own = subs.filter(function (f) { return pn && f.name.toLowerCase() === pn.toLowerCase(); })[0];
+    fs2.value = d.projectId === proj.id && d.folderKey && [].some.call(fs2.options, function (o) { return o.value === d.folderKey; }) ? d.folderKey : own ? own.id : pn ? '__new' : '__root';
   }
   async function fioLoadProjects() {
     fio.loading = true; fioNote('Loading Frame.io projects…');
@@ -947,7 +962,7 @@
     $('exists').value = existsMode();
     $('tpllabel').textContent = 'File name template · ' + (normal ? 'Normal' : 'Clone + Agency Client');
     var first = selected()[0];
-    $('tplprev').textContent = (first ? first.stem : N.pick(tpl(), { project: projName() || 'Project', sequence: 'Sequence', clip: normal ? 'Clip01' : 'CAM1-0001', ratio: '9x16' }, dirFiles(state.outDir), {}, { never: never() }).stem) + '.mp4';
+    $('tplprev').textContent = (first ? first.stem : N.pick(tpl(), { project: projName() || 'Project', sequence: 'Sequence', clip: normal ? 'Clip01' : 'CAM1-0001', raw: normal ? 'AI#083_raw.mov' : 'C0020.MP4', ratio: '9x16' }, dirFiles(state.outDir), {}, { never: never() }).stem) + '.mp4';
     $('rules-normal').hidden = t !== 'normal'; $('rules-clone').hidden = t !== 'clone'; $('rules-agency').hidden = t !== 'agency';
     $('spdrule').textContent = cfg.speedMode === 'auto' ? 'on (' + fastLabel() + ', pitch kept)' : 'off (Normal only on Export)';
     $('sum-size').textContent = TYPE_LABEL[t] + (state.pick === 'auto' ? ' (auto)' : '') + (t === 'agency' ? ' · ' + cfg.capGb + ' GB' : '');

@@ -1,5 +1,7 @@
 /* UAI Smart Export — file names + versions (1.10.0)
-   Template tokens: {Project} {Sequence} {Clip} {Ratio} {Date} v{NN} (also written {vNN})
+   Template tokens: {Raw} {Project} {Sequence} {Clip} {Ratio} {Date} v{NN} (also written {vNN})
+   - {Raw} (default for every export type since 1.12) = the source media file name, no extension ("C0020", "AI#083_raw").
+     Falls back to {Clip}, then the sequence name, when there is no media file (graphics, nested sequence).
    - {Project}/{Sequence} are compacted to CamelCase ("Flow Hook" -> "FlowHook", "part 22" -> "Part22").
    - {Clip} is the clip name as it is (colour-grading export: "CAM1-3932"), "Clip01" for Clips by cuts,
      the marker name for Markers.
@@ -25,10 +27,11 @@
 
   // -> { prefix, suffix, versioned }  (the file stem is prefix + "v" + NN + suffix when versioned, else prefix)
   function parts(tpl, t) {
-    var map = { Project: camel(t.project), Sequence: camel(t.sequence), Clip: clean(String(t.clip || '').replace(/\.[A-Za-z0-9]{2,4}$/, '')), Ratio: t.ratio || '', Date: t.date || date() };
+    var clipN = clean(String(t.clip || '').replace(/\.[A-Za-z0-9]{2,4}$/, '')), rawN = clean(String(t.raw || '').replace(/\.[A-Za-z0-9]{2,5}$/, ''));
+    var map = { Project: camel(t.project), Sequence: camel(t.sequence), Clip: clipN, Raw: rawN || clipN || camel(t.sequence), Ratio: t.ratio || '', Date: t.date || date() };
     var s = String(tpl || '{Clip}');
     var versioned = /\{v?NN\}/i.test(s);
-    s = s.replace(/\{(Project|Sequence|Clip|Ratio|Date)\}/g, function (m, k) { return map[k]; });
+    s = s.replace(/\{(Raw|Project|Sequence|Clip|Ratio|Date)\}/g, function (m, k) { return map[k]; });
     s = s.replace(/v?\{v?NN\}/i, '\u0001').replace(/v?\{v?NN\}/ig, '');
     s = clean(s).replace(/([_\- .])[_\- .]+/g, '$1').replace(/^[_\- .]+|[_\- .]+$/g, '');
     s = s.replace(/[_\- .]+\u0001/, function (m) { return m.charAt(0) + '\u0001'; });

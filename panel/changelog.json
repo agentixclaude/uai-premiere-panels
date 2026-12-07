@@ -3,7 +3,7 @@
  "entries": [
   {
    "version": "1.12.0",
-   "date": "2026-12-07T12:45",
+   "date": "2026-12-07T12:40",
    "changes": [
     {
      "what": "Export type",
@@ -14,6 +14,11 @@
      "what": "Outputs",
      "before": "Master + Social chip + Review pack chip",
      "now": "Master only for every type. Normal adds a 1.2x choice: Auto (Master + 1.2x for AI#/AS# series) or Normal only. Clone and Agency Client never get 1.2x. Frames on QC still makes a contact sheet"
+    },
+    {
+     "what": "File names",
+     "before": "Normal: {Project}_{Sequence}_{Clip}_{Ratio}_v{NN}; colour grading: the clip name",
+     "now": "Every export type is named after its raw (source) file, e.g. C0020.mp4; Normal uses the main video on the timeline. A taken name gets the next version (_v02). Frame.io defaults to a folder named after the Premiere project, so repeated camera names never stack across jobs"
     },
     {
      "what": "1.2x copy",

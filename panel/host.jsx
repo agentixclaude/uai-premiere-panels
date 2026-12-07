@@ -1,4 +1,8 @@
 // UAI Smart Export — Premiere host script (ExtendScript, ES3)
+// 1.12: the source media file name of a track item (the "raw file"), without folder; '' for graphics / nested sequences
+function ugRawName(k) {
+    try { var pi = k.projectItem; if (!pi) { return ''; } var mp = pi.getMediaPath(); if (!mp) { return ''; } return String(mp).replace(/^.*[\/\\]/, ''); } catch (e) { return ''; }
+}
 function ugEsc(s) {
     s = String(s);
     return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n\t]/g, ' ');
@@ -42,7 +46,7 @@ function ugInfo() {
                     try { sel = k.isSelected(); } catch (e1) {}
                     if (!first) { out += ','; }
                     first = false;
-                    out += '{"name":"' + ugEsc(k.name) + '","start":' + k.start.seconds + ',"end":' + k.end.seconds + ',"startTicks":"' + k.start.ticks + '","endTicks":"' + k.end.ticks + '","inPoint":' + k.inPoint.seconds + ',"outPoint":' + k.outPoint.seconds + ',"enabled":' + (k.disabled ? 'false' : 'true') + ',"selected":' + (sel ? 'true' : 'false') + '}';
+                    out += '{"name":"' + ugEsc(k.name) + '","start":' + k.start.seconds + ',"end":' + k.end.seconds + ',"startTicks":"' + k.start.ticks + '","endTicks":"' + k.end.ticks + '","inPoint":' + k.inPoint.seconds + ',"outPoint":' + k.outPoint.seconds + ',"enabled":' + (k.disabled ? 'false' : 'true') + ',"selected":' + (sel ? 'true' : 'false') + ',"raw":"' + ugEsc(ugRawName(k)) + '"}';
                 }
             }
             out += '],"markers":' + ugMarkersJson(s) + '}';
@@ -107,7 +111,7 @@ function ugNormalInfo() {
                         if (off) { continue; }
                         try { isSeq = k.projectItem && k.projectItem.isSequence(); } catch (e3) {}
                         if (isSeq) { nested += (firstN ? '' : ',') + '"' + ugEsc(k.projectItem.name) + '"'; firstN = false; }
-                        items += (firstI ? '' : ',') + '{"n":"' + ugEsc(k.name) + '","t":"' + groups[g][1] + (ti + 1) + '","s":"' + k.start.ticks + '","e":"' + k.end.ticks + '"}';
+                        items += (firstI ? '' : ',') + '{"n":"' + ugEsc(k.name) + '","t":"' + groups[g][1] + (ti + 1) + '","s":"' + k.start.ticks + '","e":"' + k.end.ticks + '","f":"' + (isSeq ? '' : ugEsc(ugRawName(k))) + '"}';
                         firstI = false;
                     }
                 }

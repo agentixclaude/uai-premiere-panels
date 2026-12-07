@@ -193,8 +193,9 @@
     <details data-sec="name">
       <summary><b>File names</b><span class="muted" id="sum-name"></span></summary>
       <label class="pick"><span id="tpllabel">File name template</span><input type="text" id="tpl" spellcheck="false"></label>
-      <div class="tokens" id="tokens"><button class="chip" data-t="{Project}">+ Project</button><button class="chip" data-t="{Sequence}">+ Sequence</button><button class="chip" data-t="{Clip}">+ Clip</button><button class="chip" data-t="{Ratio}">+ Ratio</button><button class="chip" data-t="{Date}">+ Date</button><button class="chip" data-t="_v{NN}">+ vNN</button><button class="chip" id="tplreset" title="Back to this export type's default">Reset</button></div>
+      <div class="tokens" id="tokens"><button class="chip" data-t="{Raw}" title="Source media file name">+ Raw file</button><button class="chip" data-t="{Project}">+ Project</button><button class="chip" data-t="{Sequence}">+ Sequence</button><button class="chip" data-t="{Clip}">+ Clip</button><button class="chip" data-t="{Ratio}">+ Ratio</button><button class="chip" data-t="{Date}">+ Date</button><button class="chip" data-t="_v{NN}">+ vNN</button><button class="chip" id="tplreset" title="Back to this export type's default">Reset</button></div>
       <div class="note">Preview: <b id="tplprev"></b></div>
+      <div class="note">Default for every type: <b>{Raw}</b> = the raw (source) file name, e.g. <b>C0020.mp4</b>.</div>
       <label class="pick"><span>If the file already exists</span>
         <select id="exists"><option value="version">Make the next version (v02, v03…)</option><option value="replace">Replace it</option><option value="skip">Skip it</option></select>
       </label>

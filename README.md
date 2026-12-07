@@ -38,6 +38,7 @@
 **Smart Export 1.12.0** · 2026-12-07 12:45
 - **Export type picked from the folder** — AC#N = Agency Client, AI#/AS# = Normal + 1.2x, a #NNN client folder on a Studio drive = Clone Client, else Normal (change it per project; a warning shows when it differs)
 - **Master + 1.2x** — Social and Review pack chips are gone. Normal exports of AI#/AS# series also get `Speed/<name>_1.2x.mp4` (voice pitch kept, checked). Clients never get 1.2x
+- **Named after the raw file** — every export type: `C0020.mp4`; Normal uses the main video on the timeline
 - **Simpler Settings** — 4 sections, only the current type's rules; one *If the file exists* choice; Reset all
 - **Frame.io in Deliver** — same name = next version on top (link and comments kept); share links copied and added to the Asana hand-off. One-time setup: [Frame.io setup](docs/frameio-setup.md)
 
